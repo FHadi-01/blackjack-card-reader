@@ -11,7 +11,7 @@
  * Exits with code 1 if the results disagree by more than chance explains.
  */
 'use strict';
-const { Worker, isMainThread, parentPort } = require('worker_threads');
+const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -29,45 +29,47 @@ const LIMIT = 4.5; // standard errors; about a 1 in 1,000 false alarm over the w
 
 // ---------- independent game code ----------
 
-function rng(seed) { // sfc32
-  let a = seed | 0, b = 0x9e3779b9 | 0, c = 0x243f6a88 | 0, d = 1;
-  const next = () => {
-    const t = (((a + b) | 0) + d) | 0;
-    d = (d + 1) | 0;
-    a = b ^ (b >>> 9);
-    b = (c + (c << 3)) | 0;
-    c = (c << 21) | (c >>> 11);
-    c = (c + t) | 0;
-    return (t >>> 0) / 4294967296;
-  };
-  for (let i = 0; i < 20; i++) next();
-  return next;
-}
-
+// A shoe of cards with its own random numbers (sfc32). Typed arrays keep the
+// inner loop free of memory allocation.
 class Shoe {
-  constructor(cards, rand) { this.cards = cards; this.rand = rand; this.pos = 0; }
+  constructor(counts, seed) {
+    const cards = [];
+    for (let v = 1; v <= 10; v++) for (let i = 0; i < counts[v]; i++) cards.push(v);
+    this.cards = Uint8Array.from(cards);
+    this.pos = 0;
+    this.state = Int32Array.of(seed, 0x9e3779b9, 0x243f6a88, 1);
+    for (let i = 0; i < 20; i++) this.random();
+  }
   reset() { this.pos = 0; }
+  left() { return this.cards.length - this.pos; }
+  random() { // 0 to 2^32 - 1
+    const s = this.state, b = s[1], c = s[2], d = s[3];
+    const t = (((s[0] + b) | 0) + d) | 0;
+    s[3] = d + 1;
+    s[0] = b ^ (b >>> 9);
+    s[1] = c + (c << 3);
+    s[2] = ((c << 21) | (c >>> 11)) + t;
+    return t >>> 0;
+  }
   draw() { // random card from those not yet dealt
-    const a = this.cards, i = this.pos, j = i + Math.floor(this.rand() * (a.length - i));
+    const a = this.cards, i = this.pos, j = i + ((this.random() * (a.length - i) * 2 ** -32) | 0);
     const x = a[j]; a[j] = a[i]; a[i] = x;
-    this.pos++;
+    this.pos = i + 1;
     return x;
   }
 }
 
-function score(cards) {
-  let sum = 0, aces = 0;
-  for (const x of cards) { if (x === 1) { aces++; sum += 11; } else sum += x; }
-  while (sum > 21 && aces > 0) { sum -= 10; aces--; }
-  return { sum, soft: aces > 0 };
-}
-const isBlackjack = (cards) => cards.length === 2 && score(cards).sum === 21;
+const totalOf = (hard, ace) => (ace && hard + 10 <= 21 ? hard + 10 : hard);
+const handTotal = (cards) => totalOf(cards.reduce((x, y) => x + y, 0), cards.includes(1));
+const isBlackjack = (x, y) => x + y === 11 && (x === 1 || y === 1); // ace and ten
 
-function dealerPlays(cards, shoe, hitSoft17) {
+function dealerPlays(up, hole, shoe, hitSoft17) {
+  let hard = up + hole, ace = up === 1 || hole === 1;
   for (;;) {
-    const s = score(cards);
-    if (s.sum > 17 || (s.sum === 17 && !(s.soft && hitSoft17))) return s.sum;
-    cards.push(shoe.draw());
+    const sum = totalOf(hard, ace);
+    if (sum > 17 || (sum === 17 && !(hitSoft17 && sum !== hard))) return sum;
+    const v = shoe.draw();
+    hard += v; ace = ace || v === 1;
   }
 }
 function settle(playerSum, dealerSum, dealerBJ) {
@@ -79,72 +81,68 @@ function settle(playerSum, dealerSum, dealerBJ) {
 
 // ---------- engine used only for decisions ----------
 
-const sumOf = (a) => a.reduce((x, y) => x + y, 0);
-function keepHitting(cards, base, h, shoe) { // hit until the engine's plan says stand
-  let hard = sumOf(cards), ace = cards.includes(1), key = 0;
-  for (let i = base; i < cards.length; i++) key += B.POW[cards[i]];
-  while (hard < 21 && !h.stands(hard, ace, key)) {
-    const v = shoe.draw();
-    cards.push(v);
-    hard += v; ace = ace || v === 1; key += B.POW[v];
-  }
-}
-
-function shoeFrom(counts) {
-  const cards = [];
-  for (let v = 1; v <= 10; v++) for (let i = 0; i < counts[v]; i++) cards.push(v);
-  return cards;
+// The engine's plan for a hand as a tree: one branch per card drawn. Each
+// decision is looked up once, however many rounds reach it.
+function planFrom(h) {
+  const known = new Map();
+  const make = (hard, ace, key) => {
+    let at = known.get(key);
+    if (!at) known.set(key, (at = { hard, ace, key, total: totalOf(hard, ace), stop: hard >= 21 || h.stands(hard, ace, key), next: new Array(11).fill(null) }));
+    return at;
+  };
+  const after = (at, v) => at.next[v] || (at.next[v] = make(at.hard + v, at.ace || v === 1, at.key + B.POW[v]));
+  const start = (hard, ace) => ({ hard, ace, key: 0, total: totalOf(hard, ace), stop: false, next: new Array(11).fill(null) });
+  return { start, after };
 }
 
 // One situation, one move, many rounds.
 function runSituation({ q, move, rounds, seed }) {
-  const rand = rng(seed);
   const rules = { ...B.DEFAULT_RULES, ...q.rules };
-  const shoe = new Shoe(shoeFrom(q.counts), rand);
+  const shoe = new Shoe(q.counts, seed);
   const solver = B.createSolver(q.counts, q.up, rules);
-  const hard = sumOf(q.hand), ace = q.hand.includes(1);
-  let h, sp;
-  if (move === 'hit') { h = solver.hands(); h.hit(hard, ace, 0); }
-  if (move === 'split') sp = solver.splitHand(q.hand[0], 0);
-  const p = q.hand[0];
-  const natural = isBlackjack(q.hand) && !q.fromSplit;
+  const { up } = q, p = q.hand[0], h17 = rules.hitSoft17;
+  const hard = q.hand.reduce((x, y) => x + y, 0), ace = q.hand.includes(1), held = totalOf(hard, ace);
+  let plan, root, sp;
+  if (move === 'hit') { const h = solver.hands(); h.hit(hard, ace, 0); plan = planFrom(h); root = plan.start(hard, ace); }
+  if (move === 'split') { sp = solver.splitHand(p, 0); plan = planFrom(sp.h); root = plan.start(p, p === 1); }
+  const natural = q.hand.length === 2 && held === 21 && !q.fromSplit;
+  const redeal = rules.dealerPeeks && !natural;
+  const sums = [0, 0, 0, 0, 0, 0, 0, 0], stakes = [0, 0, 0, 0, 0, 0, 0, 0];
   let win = 0, draw = 0, lose = 0, total = 0, squares = 0;
 
   for (let r = 0; r < rounds; r++) {
     let hole;
-    do { shoe.reset(); hole = shoe.draw(); }
-    while (rules.dealerPeeks && !natural && isBlackjack([q.up, hole]));
-    const dealer = [q.up, hole];
-    const dealerBJ = isBlackjack(dealer);
+    do { shoe.reset(); hole = shoe.draw(); } while (redeal && isBlackjack(up, hole));
+    const dealerBJ = isBlackjack(up, hole);
     let result;
     if (move === 'stand') {
-      const d = dealerPlays(dealer, shoe, rules.hitSoft17);
+      const d = dealerPlays(up, hole, shoe, h17);
       if (natural) result = dealerBJ ? 0 : rules.blackjackPays;
-      else result = settle(score(q.hand).sum, d, dealerBJ);
+      else result = settle(held, d, dealerBJ);
       if (result > 0) win++; else if (result < 0) lose++; else draw++;
-    } else if (move === 'hit' || move === 'double') {
-      const cards = q.hand.concat(shoe.draw());
-      if (move === 'hit') keepHitting(cards, q.hand.length, h, shoe);
-      const mine = score(cards).sum;
-      const d = dealerPlays(dealer, shoe, rules.hitSoft17);
-      result = settle(mine, d, dealerBJ) * (move === 'double' ? 2 : 1);
+    } else if (move === 'double') {
+      const v = shoe.draw(), mine = totalOf(hard + v, ace || v === 1);
+      result = 2 * settle(mine, dealerPlays(up, hole, shoe, h17), dealerBJ);
+    } else if (move === 'hit') {
+      let at = root;
+      do { const v = shoe.draw(); at = at.next[v] || plan.after(at, v); } while (!at.stop);
+      result = settle(at.total, dealerPlays(up, hole, shoe, h17), dealerBJ);
     } else {
-      const done = [];
-      let open = 2, spare = p === 1 ? 0 : q.spare || 0;
+      let open = 2, spare = p === 1 ? 0 : q.spare || 0, done = 0;
       while (open > 0) {
-        const cards = [p, shoe.draw()];
-        if (cards[1] === p && spare > 0) { spare--; open++; continue; }
+        const v = shoe.draw();
+        if (v === p && spare > 0) { spare--; open++; continue; }
         open--;
-        let stake = 1;
+        let at = root.next[v] || plan.after(root, v), stake = 1, sum = at.total;
         if (!sp.oneCard) {
-          if (sp.doubles[cards[1]]) { stake = 2; cards.push(shoe.draw()); }
-          else keepHitting(cards, 1, sp.h, shoe);
+          if (sp.doubles[v]) { stake = 2; const w = shoe.draw(); sum = totalOf(at.hard + w, at.ace || w === 1); }
+          else { while (!at.stop) { const w = shoe.draw(); at = at.next[w] || plan.after(at, w); } sum = at.total; }
         }
-        done.push([score(cards).sum, stake]);
+        sums[done] = sum; stakes[done++] = stake;
       }
-      const d = dealerPlays(dealer, shoe, rules.hitSoft17);
+      const d = dealerPlays(up, hole, shoe, h17);
       result = 0;
-      for (const [mine, stake] of done) result += stake * settle(mine, d, dealerBJ);
+      for (let i = 0; i < done; i++) result += stakes[i] * settle(sums[i], d, dealerBJ);
     }
     total += result; squares += result * result;
   }
@@ -153,72 +151,116 @@ function runSituation({ q, move, rounds, seed }) {
 
 const caches = {}; // decisions from a full shoe, shared by batches in one worker
 
+// The same decisions shared by all workers, so each is worked out about once
+// rather than once per worker. Slots go from empty to being written to ready.
+const SLOTS = 1 << 18, EMPTY = 0, WRITING = 1, READY = 2;
+const newShared = () => new SharedArrayBuffer(SLOTS * 36);
+const MOVES = ['stand', 'hit', 'double', 'split'];
+const pool = isMainThread || !workerData ? null
+  : { flag: new Int32Array(workerData, SLOTS * 32, SLOTS), num: new Float64Array(workerData, 0, SLOTS * 4) };
+function shared(k1, k2, make) {
+  if (!pool) return make();
+  const { flag, num } = pool;
+  let at = ((k1 % 4294967291) * 31 + (k2 % 4294967291) * 17) % SLOTS;
+  for (let tries = 0; tries < 64; tries++, at = (at + 1) % SLOTS) {
+    const state = Atomics.load(flag, at), n = at * 4;
+    if (state === READY && num[n] === k1 && num[n + 1] === k2) return { best: MOVES[num[n + 3]], value: num[n + 2] };
+    if (state !== EMPTY) continue;
+    const r = make();
+    if (Atomics.compareExchange(flag, at, EMPTY, WRITING) === EMPTY) {
+      num[n] = k1; num[n + 1] = k2; num[n + 2] = r.value; num[n + 3] = MOVES.indexOf(r.best);
+      Atomics.store(flag, at, READY);
+    }
+    return r;
+  }
+  return make();
+}
+const cardsKey = (cards) => cards.reduce((k, v) => k + B.POW[v], 0);
+
 // Whole rounds, playing the engine's best move. The engine is asked again after
 // every card, as a person using the page would do.
 function runRounds({ rounds, seed, carry, rules: given }) {
-  const rand = rng(seed);
   const rules = { ...B.DEFAULT_RULES, ...given };
   const full = [0, 24, 24, 24, 24, 24, 24, 24, 24, 24, 96];
-  const shoe = new Shoe(shoeFrom(full), rand);
+  const shoe = new Shoe(full, seed);
   const counts = full.slice();
   const id = JSON.stringify(rules);
-  const cache = caches[id] || (caches[id] = new Map());
-  const ask = (hand, up, extra) => {
-    const q = { counts, hand, up, rules, pair: hand.length === 2 && hand[0] === hand[1], spare: 0, ...extra };
-    if (carry) return B.evaluate(q);
-    const key = up + '|' + (extra.fromSplit ? 's' + extra.other : '') + '|' + hand.slice().sort().join();
-    let r = cache.get(key);
-    if (!r) cache.set(key, (r = B.evaluate(q)));
-    return r;
+  const cache = caches[id] || (caches[id] = { known: new Map(), first: [] });
+
+  // A decision: the engine's answer for these cards, and a branch per next card.
+  // From a full shoe the answers repeat, so they are kept; after a split, `split`
+  // says which card was split and which cards the hand before this one took.
+  const decide = (cards, up, split) => {
+    const made = () => {
+      const sum = handTotal(cards), starting = !split && cards.length === 2;
+      let move = 'stand', value = 0;
+      if (sum < 21 || starting) {
+        const ask = () => {
+          const r = B.evaluate({ counts, hand: cards, up, rules, pair: starting && cards[0] === cards[1], spare: 0, fromSplit: !!split });
+          return { best: r.best, value: r.moves[r.best] };
+        };
+        const r = carry || given ? ask() : shared(cardsKey(cards) * 121 + up * 11 + (split ? cards[0] : 0), split ? split.other : 0, ask);
+        move = r.best; value = r.value;
+      }
+      return { sum, move, value, next: new Array(11).fill(null) };
+    };
+    if (carry) return made();
+    const key = up + '|' + (split ? split.id : '') + '|' + cards.slice().sort().join();
+    let at = cache.known.get(key);
+    if (!at) cache.known.set(key, (at = made()));
+    return at;
   };
   let expected = 0, total = 0, squares = 0, gap = 0, gapSquares = 0;
+  const see = (v) => { counts[v]--; return v; };
+
+  // Plays one hand to its end. Returns its total; `stake` is 2 after a double.
+  let stake = 1;
+  const playOn = (at, cards, up, split) => {
+    stake = 1;
+    for (;;) {
+      if (at.move === 'stand') return at.sum;
+      const v = see(shoe.draw());
+      cards.push(v);
+      if (at.move === 'double') { stake = 2; return handTotal(cards); }
+      const kid = at.next[v];
+      at = kid || (at.next[v] = decide(cards, up, split));
+    }
+  };
 
   for (let r = 0; r < rounds; r++) {
-    if (!carry || shoe.cards.length - shoe.pos < 80) {
+    if (!carry || shoe.left() < 80) {
       shoe.reset();
       for (let v = 1; v <= 10; v++) counts[v] = full[v];
     }
-    const see = (v) => { counts[v]--; return v; };
-    const hand = [see(shoe.draw()), see(shoe.draw())];
-    const up = see(shoe.draw());
-    const dealer = [up, shoe.draw()];
-    const dealerBJ = isBlackjack(dealer);
-    let result, guess;
+    const a = see(shoe.draw()), b = see(shoe.draw()), up = see(shoe.draw());
+    const hole = shoe.draw(), dealerBJ = isBlackjack(up, hole);
+    let result, guess, dealerFrom = shoe.pos;
 
-    if (isBlackjack(hand)) {
-      guess = ask(hand, up, {}).moves.stand;
-      result = dealerBJ ? 0 : rules.blackjackPays;
-    } else if (dealerBJ && rules.dealerPeeks) {
+    if (dealerBJ && rules.dealerPeeks && !isBlackjack(a, b)) {
       guess = null; // round ends before there is a choice to predict
       result = -1;
     } else {
-      const first = ask(hand, up, {});
-      guess = first.moves[first.best];
-      const done = [];
-      const playOn = (cards, extra) => {
-        for (;;) {
-          const s = score(cards).sum;
-          if (s >= 21) return [s, 1];
-          const m = ask(cards, up, { ...extra, pair: extra.fromSplit ? false : cards.length === 2 && cards[0] === cards[1] }).best;
-          if (m === 'stand') return [s, 1];
-          cards.push(see(shoe.draw()));
-          if (m === 'double') return [score(cards).sum, 2];
-        }
-      };
-      if (first.best === 'split') {
-        const p = hand[0], other = [];
-        for (let k = 0; k < 2; k++) {
-          const cards = [p, see(shoe.draw())];
-          done.push(playOn(cards, { fromSplit: true, other: other.join() }));
-          other.push(...cards.slice().sort(), 0);
-        }
-      } else done.push(playOn(hand, {}));
-      const d = dealerPlays(dealer, shoe, rules.hitSoft17);
-      result = 0;
-      for (const [mine, stake] of done) result += stake * settle(mine, d, dealerBJ);
+      const spot = up * 121 + a * 11 + b;
+      const first = carry ? decide([a, b], up, '') : cache.first[spot] || (cache.first[spot] = decide([a, b], up, ''));
+      guess = first.value;
+      if (isBlackjack(a, b)) result = dealerBJ ? 0 : rules.blackjackPays;
+      else {
+        let sum1, stake1, sum2 = 0, stake2 = 0;
+        if (first.move === 'split') {
+          const one = [a, see(shoe.draw())], tag = { id: 's' + a, other: 0 };
+          sum1 = playOn(first.next[one[1]] || (first.next[one[1]] = decide(one, up, tag)), one, up, tag); stake1 = stake;
+          const two = [a, see(shoe.draw())], after = { id: tag.id + ':' + one.sort().join(), other: cardsKey(one) };
+          sum2 = playOn(decide(two, up, after), two, up, after); stake2 = stake;
+        } else { sum1 = playOn(first, [a, b], up, ''); stake1 = stake; }
+        dealerFrom = shoe.pos;
+        const d = dealerPlays(up, hole, shoe, rules.hitSoft17);
+        result = stake1 * settle(sum1, d, dealerBJ) + stake2 * settle(sum2, d, dealerBJ);
+      }
     }
-    if (carry) for (let i = 1; i < dealer.length; i++) counts[dealer[i]]--;
-    else for (let v = 1; v <= 10; v++) counts[v] = full[v];
+    if (carry) {
+      counts[hole]--;
+      for (let i = dealerFrom; i < shoe.pos; i++) counts[shoe.cards[i]]--;
+    } else for (let v = 1; v <= 10; v++) counts[v] = full[v];
     total += result; squares += result * result;
     if (guess !== null) {
       expected += guess;
@@ -294,12 +336,14 @@ function situations() {
 
 async function main() {
   const started = Date.now();
-  const workers = Array.from({ length: Number(option('workers')) || Math.max(1, os.cpus().length - 1) }, () => new Worker(__filename));
+  const answers = newShared();
+  const workers = Array.from({ length: Number(option('workers')) || Math.max(1, os.cpus().length - 1) }, () => new Worker(__filename, { workerData: answers }));
   const pending = new Map(), queue = [], idle = [...workers];
   let nextId = 0;
   const pump = () => {
     while (idle.length && queue.length) {
-      const w = idle.pop(), j = queue.shift();
+      // Longest jobs first, so none is left running alone at the end.
+      const long = queue.findIndex((x) => x.arg.carry), w = idle.pop(), j = queue.splice(Math.max(0, long), 1)[0];
       w.current = j.id;
       w.postMessage(j);
     }
@@ -338,15 +382,14 @@ async function main() {
       }
     }));
   }));
-  if (wants('situations')) await testSituations();
-  rows.sort((a, b) => a.order - b.order);
-  chances.sort((a, b) => a.order - b.order);
-
+  // All three tests share the workers, so none waits for another to finish.
+  const tests = [];
+  if (wants('situations')) tests.push(testSituations());
   const extra = [];
-  let dealt = rows.length * ROUNDS;
+  let dealt = 0;
 
   // 2. Whole game, reshuffled every hand
-  if (wants('fresh')) {
+  if (wants('fresh')) tests.push((async () => {
     const [parts, t] = await Promise.all([
       Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((up) => run('whole', { up, rules: {} }))),
       many('rounds', { carry: false }, FRESH_ROUNDS, 16),
@@ -355,16 +398,21 @@ async function main() {
     extra.push({ name: 'Reshuffled every hand', calc: parts.reduce((a, b) => a + b, 0), sim,
       se: Math.sqrt((t.squares / t.rounds - sim * sim) / t.rounds) });
     dealt += FRESH_ROUNDS;
-  }
+  })());
 
   // 3. Whole game, deck carries over: prediction before each hand's first move vs what happened
-  if (wants('carry')) {
+  if (wants('carry')) tests.push((async () => {
     const t = await many('rounds', { carry: true }, SHOE_ROUNDS, 64);
     const gap = t.gap / t.rounds;
     extra.push({ name: 'Deck carries over', calc: (t.total - t.gap) / t.rounds, sim: t.total / t.rounds,
       se: Math.sqrt((t.gapSquares / t.rounds - gap * gap) / t.rounds) });
     dealt += SHOE_ROUNDS;
-  }
+  })());
+  await Promise.all(tests);
+  rows.sort((a, b) => a.order - b.order);
+  chances.sort((a, b) => a.order - b.order);
+  extra.sort((a, b) => b.name.localeCompare(a.name)); // reshuffled first
+  dealt += rows.length * ROUNDS;
   workers.forEach((w) => w.terminate());
 
   const off = (r) => Math.abs(r.sim - r.calc) / r.se;

@@ -13,7 +13,7 @@
 
 | Mode | Calculated | Simulated | Gap | Random error |
 |---|---|---|---|---|
-| Reshuffled every hand | -0.46% | -0.48% | -0.02% | ±0.06% |
+| Reshuffled every hand | -0.46% | -0.51% | -0.05% | ±0.06% |
 | Deck carries over | -0.19% | -0.08% | 0.12% | ±0.45% |
 
 Average result per round as a share of the starting bet, with the default rules. The carry-over row shuffles when fewer than 80 cards are left.

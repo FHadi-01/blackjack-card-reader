@@ -32,10 +32,7 @@
 
   // Every way the dealer's hand can finish, grouped by which cards were drawn.
   // The chance of a group depends only on its cards, so orderings are counted once.
-  const tables = {};
-  function dealerTable(up, hitSoft17) {
-    const id = up + (hitSoft17 ? 'h' : 's');
-    if (tables[id]) return tables[id];
+  function dealerGroups(up, hitSoft17) {
     const groups = new Map();
     const drawn = new Array(11).fill(0);
     (function walk(hard, ace, n) {
@@ -49,11 +46,7 @@
         const key = outcome + ':' + drawn.join();
         const g = groups.get(key);
         if (g) g.ways++;
-        else {
-          const cards = [];
-          for (let v = 1; v <= 10; v++) if (drawn[v]) cards.push(v * MAX_REPEAT + drawn[v]);
-          groups.set(key, { outcome, ways: 1, n, cards });
-        }
+        else groups.set(key, { outcome, ways: 1, n, drawn: drawn.slice() });
         return;
       }
       for (let v = 1; v <= 10; v++) {
@@ -62,46 +55,171 @@
         drawn[v]--;
       }
     })(up, up === 1, 0);
-    return (tables[id] = [...groups.values()]);
+    return [...groups.values()];
+  }
+
+  /*
+   * The dealer sum is worked out one card value at a time, tens first and aces
+   * last. The part done so far depends only on how many cards of those values are
+   * left, so decks that differ only in low cards share it. The parts are kept in a
+   * tree: one level per card value, one branch per number of cards left.
+   *
+   * A finished deck (a leaf) also remembers the value of standing on each total and
+   * of playing on from each hand, so later cards in the same hand cost nothing.
+   *
+   *   node in LINKS: [where its part starts in NUMS, branch for 0 left, 1 left, ...]
+   *   leaf in NUMS:  7 dealer outcomes, 6 stand results (16 or less, 17..21), 40 play results
+   */
+  const plans = {};
+  function dealerPlan(up, hitSoft17) {
+    const id = up + (hitSoft17 ? 'h' : 's');
+    if (plans[id]) return plans[id];
+    // Bust is left out: it is whatever the other outcomes leave over.
+    const order = (v) => (a, b) => {
+      for (let w = v; w >= 1; w--) if (a.drawn[w] !== b.drawn[w]) return a.drawn[w] - b.drawn[w];
+      return a.outcome - b.outcome || a.n - b.n;
+    };
+    let cur = dealerGroups(up, hitSoft17).filter((g) => g.outcome !== BUST).sort(order(10));
+    const start = Float64Array.from(cur, (g) => g.ways);
+    const steps = [];
+    for (let v = 10; v >= 2; v--) {
+      // Entries the dealer reaches without a v card keep their place, so the
+      // first `same` numbers are copied in one go.
+      const name = (g) => g.drawn.slice(1, v).join() + '|' + g.outcome + '|' + g.n;
+      const at = new Map(), next = [], blocks = [];
+      const place = (g) => { if (!at.has(name(g))) { at.set(name(g), next.length); next.push(g); } };
+      let same = 0;
+      if (v > 2) { while (same < cur.length && !cur[same].drawn[v]) place(cur[same++]); cur.forEach(place); }
+      else [...cur].sort(order(1)).forEach(place);
+      cur.forEach((g, i) => {
+        if (i < same) return;
+        const b = blocks[g.drawn[v]] || (blocks[g.drawn[v]] = { from: [], to: [] });
+        b.from.push(i); b.to.push(at.get(name(g)));
+      });
+      steps[v] = {
+        size: next.length, same,
+        blocks: blocks.map((b, k) => ({ k, from: Uint16Array.from(b.from), to: Uint16Array.from(b.to) })).filter(Boolean),
+      };
+      cur = next;
+    }
+    // Aces: consecutive entries that differ only in the number of cards drawn form one run.
+    const runs = [];
+    cur.forEach((g, i) => {
+      const b = cur[i - 1];
+      if (b && b.drawn[1] === g.drawn[1] && b.outcome === g.outcome && b.n + 1 === g.n) runs[runs.length - 1]++;
+      else runs.push(g.outcome, g.drawn[1], g.n, 1);
+    });
+    return (plans[id] = { start, steps, runs: Uint8Array.from(runs) });
+  }
+
+  const falls = []; // falls[c][k]: ways to draw k of c cards in order
+  function fallOf(c) {
+    if (falls[c]) return falls[c];
+    const f = new Float64Array(MAX_REPEAT);
+    for (let k = 0, p = 1; k < MAX_REPEAT; k++) { f[k] = p; p *= Math.max(0, c - k); }
+    return (falls[c] = f);
+  }
+  const shares = []; // shares[n][k]: 1 / ways to draw any k of n cards in order
+  function shareOf(n) {
+    if (shares[n]) return shares[n];
+    const f = new Float64Array(MAX_REPEAT);
+    for (let k = 0, p = 1; k < MAX_REPEAT; k++) { f[k] = 1 / p; p *= Math.max(1, n - k); }
+    return (shares[n] = f);
+  }
+
+  const STAND = 7, PLAY = 13, LEAF = 53;
+  const NUMS = new Float64Array(1 << 20), LINKS = new Int32Array(1 << 18); // 8 MB + 1 MB
+  const SPARE_NUMS = 16000; // more than one new branch from root to leaf can use
+  let numsUsed = 1, linksUsed = 1, roots = {}, age = 0;
+  let tens = 0, others = 0; // branches per node: for tens, and for every other value
+  function clearTrees() {
+    LINKS.fill(0, 0, linksUsed);
+    numsUsed = linksUsed = 1; roots = {}; age++;
   }
 
   // Works on one shoe, one dealer card and one set of rules.
   function createSolver(counts, up, rules) {
     const c = Array.from({ length: 11 }, (_, v) => (v ? counts[v] : 0));
     let n = c.reduce((a, b) => a + b, 0);
-    const table = dealerTable(up, rules.hitSoft17);
+    const plan = dealerPlan(up, rules.hitSoft17);
     // Face-down card already ruled out by the dealer's check (0 = none).
     const barred = rules.dealerPeeks ? (up === 1 ? 10 : up === 10 ? 1 : 0) : 0;
-    const fall = new Float64Array(11 * MAX_REPEAT);
-    const fallN = new Float64Array(MAX_REPEAT);
+    const rootId = up + (rules.hitSoft17 ? 'h' : 's') + barred;
+    const most = Math.max(...c.slice(1, 10));
+    if (c[10] >= tens || most >= others) {
+      clearTrees();
+      tens = Math.max(tens, c[10] + 1); others = Math.max(others, most + 1);
+    }
 
-    function dealer() {
-      for (let v = 1; v <= 10; v++) {
-        let p = 1;
-        for (let k = 0; k < MAX_REPEAT; k++) {
-          fall[v * MAX_REPEAT + k] = p;
-          p *= Math.max(0, c[v] - k);
-        }
+    // path[v] is the node whose branches are numbers of v cards. Levels above
+    // `stale` still match the deck; clearing the trees makes every level stale.
+    const path = new Int32Array(11);
+    let stale = 10, leaf = 0, myAge = -1;
+
+    function newNode(part, branches) {
+      const at = linksUsed;
+      linksUsed += branches + 1;
+      LINKS[at] = part;
+      return at;
+    }
+    function grow(v) { // take the next card value into account
+      const { size, same, blocks } = plan.steps[v], from = LINKS[path[v]], f = fallOf(c[v]), to = numsUsed;
+      numsUsed += size;
+      NUMS.copyWithin(to, from, from + same);
+      NUMS.fill(0, to + same, to + size);
+      for (let b = 0; b < blocks.length; b++) {
+        const { k, from: a, to: z } = blocks[b], x = f[k];
+        if (x === 0) continue;
+        for (let i = 0; i < a.length; i++) NUMS[to + z[i]] += NUMS[from + a[i]] * x;
       }
-      let q = 1;
-      for (let k = 0; k < MAX_REPEAT; k++) {
-        fallN[k] = q;
-        q *= Math.max(1, n - k);
+      return (LINKS[path[v] + 1 + c[v]] = newNode(to, others));
+    }
+    function finish() { // last value: outcomes, then what standing is worth
+      const { runs } = plan, f = fallOf(c[1]), share = shareOf(n), at = numsUsed;
+      numsUsed += LEAF;
+      NUMS.fill(0, at, at + STAND);
+      NUMS.fill(NaN, at + PLAY, at + LEAF);
+      for (let r = 0, i = LINKS[path[1]]; r < runs.length; r += 4) {
+        const end = i + runs[r + 3];
+        let sum = 0;
+        for (let k = runs[r + 2]; i < end; i++, k++) sum += NUMS[i] * share[k];
+        NUMS[at + runs[r]] += sum * f[runs[r + 1]];
       }
-      const out = [0, 0, 0, 0, 0, 0, 0];
-      for (let i = 0; i < table.length; i++) {
-        const g = table[i];
-        if (barred && g.outcome === BJ) continue;
-        let p = g.ways / fallN[g.n];
-        const cards = g.cards;
-        for (let j = 0; j < cards.length; j++) p *= fall[cards[j]];
-        out[g.outcome] += p;
-      }
+      let bust = 1;
+      for (let i = 0; i < 7; i++) bust -= NUMS[at + i];
+      NUMS[at + BUST] = bust;
       if (barred) {
         const keep = 1 - c[barred] / n;
-        for (let i = 0; i < 7; i++) out[i] /= keep;
+        NUMS[at + BJ] = 0;
+        for (let i = 0; i < 7; i++) NUMS[at + i] /= keep;
       }
-      return out;
+      for (let t = 16; t <= 21; t++) {
+        let win = NUMS[at + BUST], lose = NUMS[at + BJ];
+        for (let i = 0; i < 5; i++) { if (i + 17 < t) win += NUMS[at + i]; else if (i + 17 > t) lose += NUMS[at + i]; }
+        NUMS[at + STAND + t - 16] = win - lose;
+      }
+      return (LINKS[path[1] + 1 + c[1]] = at);
+    }
+    function find() { // the leaf for the deck as it is now
+      if (numsUsed > NUMS.length - SPARE_NUMS || linksUsed > LINKS.length - tens - 10 * others - 20) clearTrees();
+      if (myAge !== age) {
+        if (!roots[rootId]) {
+          NUMS.set(plan.start, numsUsed);
+          roots[rootId] = newNode(numsUsed, tens);
+          numsUsed += plan.start.length;
+        }
+        path[10] = roots[rootId]; stale = 10; myAge = age;
+      }
+      if (stale === 0) return leaf;
+      for (let v = stale; v >= 2; v--) path[v - 1] = LINKS[path[v] + 1 + c[v]] || grow(v);
+      stale = 0;
+      return (leaf = LINKS[path[1] + 1 + c[1]] || finish());
+    }
+    function move(v, by) { c[v] += by; n += by; if (v > stale) stale = v; }
+
+    function dealer() {
+      const at = find();
+      return Array.from({ length: 7 }, (_, i) => NUMS[at + i]);
     }
 
     // Chance that the player's next card is v. If the face-down card is known
@@ -123,51 +241,70 @@
       return { win, draw, lose, ev: win - lose };
     }
 
-    function take(v, fn) {
-      c[v]--; n--;
-      const r = fn();
-      c[v]++; n++;
+    const standAt = (at, total) => NUMS[at + STAND + (total > 16 ? total - 16 : 0)];
+    const stand = (hard, ace) => standAt(find(), best(hard, ace));
+    function hit(hard, ace) {
+      let ev = 0;
+      for (let v = 1; v <= 10; v++) {
+        if (c[v] <= 0) continue;
+        const p = drawChance(v);
+        if (hard + v > 21) { ev -= p; continue; }
+        move(v, -1);
+        ev += p * play(hard + v, ace || v === 1);
+        move(v, 1);
+      }
+      return ev;
+    }
+    function double(hard, ace) {
+      let ev = 0;
+      for (let v = 1; v <= 10; v++) {
+        if (c[v] <= 0) continue;
+        const p = drawChance(v);
+        if (hard + v > 21) { ev -= p; continue; }
+        move(v, -1);
+        ev += p * stand(hard + v, ace || v === 1);
+        move(v, 1);
+      }
+      return 2 * ev;
+    }
+    // No hit can beat winning every time it does not bust.
+    function mostFromHit(hard) {
+      let bust = 0;
+      for (let v = 22 - hard; v <= 10; v++) if (c[v] > 0) bust += drawChance(v);
+      return 1 - 2 * bust;
+    }
+    // Best of hit or stand from here on.
+    function play(hard, ace) {
+      const total = best(hard, ace);
+      const at = find(), was = age, slot = at + PLAY + hard - 2 + (ace ? 20 : 0);
+      const seen = NUMS[slot];
+      if (seen === seen) return seen;
+      let r;
+      if (total === 21) r = standAt(at, 21);
+      else if (total <= 11) r = hit(hard, ace); // cannot bust, so hitting never hurts
+      else {
+        r = standAt(at, total);
+        if (hard < 12 || r < mostFromHit(hard)) r = Math.max(r, hit(hard, ace));
+      }
+      if (was === age) NUMS[slot] = r;
       return r;
     }
 
-    // Results for hands grown from one starting point, remembered by cards added.
+    // Results for hands grown from the deck as it is now. `key` lists the cards
+    // added since then, one base-22 digit per card value.
     function hands() {
-      const standMemo = new Map(), playMemo = new Map();
-
-      function stand(hard, ace, key) {
-        let r = standMemo.get(key);
-        if (r === undefined) standMemo.set(key, (r = standOdds(best(hard, ace)).ev));
-        return r;
-      }
-      function overDraws(hard, ace, key, next) {
-        let ev = 0;
-        for (let v = 1; v <= 10; v++) {
-          if (c[v] <= 0) continue;
-          const p = drawChance(v);
-          ev += p * (hard + v > 21 ? -1 : take(v, () => next(hard + v, ace || v === 1, key + POW[v])));
-        }
-        return ev;
-      }
-      const hit = (hard, ace, key) => overDraws(hard, ace, key, play);
-      const double = (hard, ace, key) => 2 * overDraws(hard, ace, key, stand);
-
-      // Best of hit or stand from here on.
-      function play(hard, ace, key) {
-        const seen = playMemo.get(key);
-        if (seen !== undefined) return seen;
-        const total = best(hard, ace);
-        let r;
-        if (total === 21) r = stand(hard, ace, key);
-        else if (total <= 11) r = hit(hard, ace, key); // cannot bust, so hitting never hurts
-        else r = Math.max(stand(hard, ace, key), hit(hard, ace, key));
-        playMemo.set(key, r);
-        return r;
-      }
-      // Which choice `play` made for a hand it has already worked out.
+      const asked = new Map();
+      // Whether `play` chooses to stand on a hand.
       function stands(hard, ace, key) {
-        const total = best(hard, ace);
-        if (total === 21) return true;
-        return total > 11 && standMemo.get(key) === playMemo.get(key);
+        let r = asked.get(key);
+        if (r !== undefined) return r;
+        const total = best(hard, ace), added = [];
+        for (let v = 1, k = key; k > 0; v++) { added[v] = k % 22; k = Math.floor(k / 22); }
+        added.forEach((k, v) => k && move(v, -k));
+        r = total === 21 || (total > 11 && play(hard, ace) === stand(hard, ace));
+        added.forEach((k, v) => k && move(v, k));
+        asked.set(key, r);
+        return r;
       }
       return { stand, hit, double, play, stands };
     }
@@ -180,7 +317,7 @@
 
     // One split hand that starts with card p, once `gone` more p cards have left.
     function splitHand(p, gone) {
-      c[p] -= gone; n -= gone;
+      if (gone) move(p, -gone);
       const h = hands();
       const oneCard = p === 1 && rules.splitAcesOneCard;
       const doubles = []; // second cards worth doubling on
@@ -189,19 +326,17 @@
         if (c[v] <= 0) continue;
         const chance = drawChance(v);
         const hard = p + v, ace = p === 1 || v === 1;
-        const r = take(v, () => {
-          if (oneCard) return h.stand(hard, ace, POW[v]);
-          let x = h.play(hard, ace, POW[v]);
-          if (rules.doubleAfterSplit && canDouble(hard, ace)) {
-            const d = h.double(hard, ace, POW[v]);
-            if (d > x) { x = d; doubles[v] = true; }
-          }
-          return x;
-        });
+        move(v, -1);
+        let r = oneCard ? stand(hard, ace) : play(hard, ace);
+        if (!oneCard && rules.doubleAfterSplit && canDouble(hard, ace)) {
+          const d = double(hard, ace);
+          if (d > r) { r = d; doubles[v] = true; }
+        }
+        move(v, 1);
         ev += chance * r;
         if (v === p) pairEv = r;
       }
-      c[p] += gone; n += gone;
+      if (gone) move(p, gone);
       return { ev, pairEv, doubles, h, oneCard };
     }
 
