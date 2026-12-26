@@ -12,6 +12,9 @@ const DIR = path.join(__dirname, '..', 'tests', 'screens');
 const BLANK = R.prepare({ ranks: [], suits: [], digits: [] });
 const VALUE = (r) => (r === 'A' ? 1 : Math.min(10, Number(r) || 10));
 
+// The words on the buttons: a bright, a dim and a large picture of each.
+const WORDS = [...['14', '19', '17'].flatMap((n) => [[n, 'stand', 'STAND'], [n, 'hit', 'HIT']]), ['bet', 'stand', 'CLEAR'], ['bet', 'hit', 'REPEAT'], ['bet', 'split', 'DOUBLE'], ['bet', 'double', 'DEAL']];
+
 // Every labelled symbol in one screenshot.
 function samples(name, label) {
   const img = readPng(path.join(DIR, `${name}.png`)), t = R.read(img, R.locate(img), BLANK);
@@ -46,6 +49,10 @@ function build(skip) {
     const s = samples(name, labels[name]);
     for (const k in s) model[k].push(...s[k]);
   }
+  model.words = WORDS.map(([name, button, label]) => {
+    const img = readPng(path.join(DIR, `${name}.png`)), v = R.view(img, R.locate(img));
+    return { label, px: R.encode(Uint8Array.from(R.wordPatch(v, R.wordAt(v, ...R.BUTTONS[button])))), from: name };
+  });
   return model;
 }
 module.exports = { build, DIR };

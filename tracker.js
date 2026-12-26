@@ -168,8 +168,10 @@
         if (b && b.kind !== 'waiting') (round.kinds[w] || (round.kinds[w] = createVote())).add(b.kind);
       });
       // Two pictures in a row must agree, so a button caught while fading does not count.
-      const offered = JSON.stringify(r.buttons || null);
-      if (offered === round.offered) round.legal = r.buttons || null;
+      // Before a hand the same buttons say Clear, Repeat, Double and Deal, so none of them is a move.
+      const legal = r.buttons && r.stage === 'bet' ? { stand: false, hit: false, split: false, double: false } : r.buttons || null;
+      const offered = JSON.stringify(legal);
+      if (offered === round.offered) round.legal = legal;
       round.offered = offered;
       if (r.pointer) round.pointer = r.pointer;
       if (r.doubled && r.hands.length === 1 && !round.split) round.doubled++;

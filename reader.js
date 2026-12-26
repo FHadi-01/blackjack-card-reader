@@ -18,6 +18,8 @@
   const RANK = { x: 1, y: 2, w: 22, h: 19 };
   const SUIT = { x: 1, y: 20, w: 19, h: 15 };
   const DIGIT = { w: 10, h: 14 };
+  const WORD = { w: 48, h: 12, unit: 1.5 }; // the words on the buttons
+  const SEATS = [[-15, 655], [1015, 655]];
   const SLACK = 3;            // how far a symbol may sit from its expected place
   const GOOD = 0.88, GAP = 0.06; // match needed to trust a card, and its lead over the next best
   const MIN_TABLE = 330;      // felt width in pixels below which ranks blur together
@@ -152,7 +154,7 @@
   }
   function prepare(model) {
     const ready = (list) => (list || []).map((s) => ({ label: s.label, flat: flatten(decode(s.px)) }));
-    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits) };
+    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits), words: ready(model.words) };
   }
 
   // ---------- cards ----------
@@ -352,23 +354,72 @@
 
   // ---------- whose turn it is ----------
 
-  // Which moves the game offers: a button that can be pressed is much brighter than one that
-  // cannot. null when the buttons are not in the picture.
-  function readButtons(img, at, v) {
-    const middle = (list) => list.sort((a, b) => a - b)[list.length >> 1];
-    const felt = middle([[250, 380], [750, 380], [300, 470], [700, 470], [330, 540]].map(([x, y]) => v.pixel(x, y)[2]));
-    const out = {};
+  // The four buttons: which of them can be pressed, and what the screen is asking. The same places
+  // say Stand and Hit during a hand, and Clear and Repeat before one.
+  const middle = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+  function readButtons(img, at, v, words) {
+    const out = {}, said = {};
     for (const name in BUTTONS) {
       const [x, y] = BUTTONS[name];
-      if (at.x + (x + 81) * at.k > img.width || at.y + (y + 25) * at.k > img.height) return null;
+      if (at.x + (x + 81) * at.k > img.width || at.y + (y + 25) * at.k > img.height) return { lit: null, stage: null };
       const r = [], g = [], b = [];
       for (let i = -80; i <= 80; i += 5) for (const j of [-20, 20]) { const p = v.pixel(x + i, y + j); r.push(p[0]); g.push(p[1]); b.push(p[2]); }
-      const c = [middle(r), middle(g), middle(b)], light = c[2] / felt;
-      if (light < 0.3 || c[2] < c[1] * 1.2 || c[1] < c[0] * 2) return null; // not a blue button
-      out[name] = light > 0.62;
+      const c = [middle(r), middle(g), middle(b)];
+      if (c[2] < 40 || c[2] < c[1] * 1.2 || c[1] < c[0] * 2) return { lit: null, stage: null }; // not a blue button
+      // White letters mean it can be pressed. Compared with the button itself, so a brighter picture changes nothing.
+      const text = wordAt(v, x, y);
+      out[name] = text.white / c[2] > 1.13;
+      if (words && words.length) said[name] = nameOfWord(v, text, words);
     }
-    return out;
+    const stage = said.stand === 'STAND' && said.hit === 'HIT' ? 'play' : said.stand === 'CLEAR' && said.hit === 'REPEAT' && said.double === 'DEAL' ? 'bet' : null;
+    return { lit: out, stage };
   }
+  // Where the letters on a button are, and how white the whitest of them get.
+  function wordAt(v, x, y) {
+    const w = 104, h = 18, unit = 1.5, x0 = x - (w * unit) / 2, y0 = y - (h * unit) / 2, g = v.grid(x0, y0, w, h, unit), ink = new Float32Array(w * h);
+    for (let i = 0; i < ink.length; i++) ink[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
+    const order = Float32Array.from(ink).sort(), base = order[ink.length >> 1], white = order[ink.length - 12];
+    let l = w, r = -1, t = h, b = -1;
+    for (let i = 0; i < ink.length; i++) if (ink[i] > base + (white - base) * 0.5) { const c = i % w, q = (i / w) | 0; l = Math.min(l, c); r = Math.max(r, c); t = Math.min(t, q); b = Math.max(b, q); }
+    return { white, x: x0 + ((l + r + 1) / 2) * unit, y: y0 + ((t + b + 1) / 2) * unit };
+  }
+  function wordPatch(v, text, spare = 0) {
+    const w = WORD.w + 2 * spare, h = WORD.h + 2 * spare, g = v.grid(text.x - (w * WORD.unit) / 2, text.y - (h * WORD.unit) / 2, w, h, WORD.unit), ink = new Float32Array(w * h);
+    for (let i = 0; i < ink.length; i++) ink[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
+    return ink;
+  }
+  function nameOfWord(v, text, words) {
+    const m = match(wordPatch(v, text, SLACK), WORD.w + 2 * SLACK, WORD, words);
+    return m.score > 0.8 && m.lead > 0.12 ? m.label : null;
+  }
+
+  // Is anyone else playing? Both other seats show a plus sign when they are free.
+  function seatFree(v, x, y) {
+    let most = 0;
+    for (let dy = -12; dy <= 12; dy += 3) for (let dx = -12; dx <= 12; dx += 3) {
+      let on = 0, off = 0;
+      for (const s of [-1, 1]) for (const t of [6, 12, 18]) {
+        on += v.pixel(x + dx + s * t, y + dy)[2] + v.pixel(x + dx, y + dy + s * t)[2];
+        off += v.pixel(x + dx + s * t * 0.8, y + dy + t * 0.8)[2] + v.pixel(x + dx + s * t * 0.8, y + dy - t * 0.8)[2];
+      }
+      most = Math.max(most, (on - off) / 12);
+    }
+    return most > 90;
+  }
+  // The tournament panel covers the carpet on the right. The left side shows what should be there.
+  // true: something covers it. false: nothing does. null: cannot tell.
+  function readContest(img, at, v) {
+    if (at.x - 200 * at.k < 0 || at.x + 1200 * at.k > img.width) return null;
+    const brown = [0, 0];
+    let n = 0;
+    for (let y = 217; y < 440; y += 5) for (let x = 0; x < 170; x += 5) {
+      n++;
+      [-30 - x, 1030 + x].forEach((tx, side) => { const p = v.pixel(tx, y); if (p[0] > p[2] + 15) brown[side]++; });
+    }
+    if (brown[0] / n < 0.1) return null;
+    return brown[1] < brown[0] * 0.5 ? true : brown[1] > brown[0] * 0.7 ? false : null;
+  }
+
   // The dealer points at the hand being played: 'L', 'M' or 'R'.
   function readPointer(v) {
     let best = null, most = 20;
@@ -383,8 +434,8 @@
   // ---------- the whole table ----------
 
   function read(img, at, model) {
-    const v = view(img, at);
-    const out = { hands: [], dealer: { cards: [], badge: null }, doubled: false, tray: null, buttons: readButtons(img, at, v), pointer: readPointer(v) };
+    const v = view(img, at), b = readButtons(img, at, v, model.words);
+    const out = { hands: [], dealer: { cards: [], badge: null }, doubled: false, tray: null, buttons: b.lit, stage: b.stage, pointer: readPointer(v) };
 
     // Dealer: the first card is always in the same place, even under the dealer's arm.
     const from = DEALER.left - 3, dCols = paperColumns(v, DEALER, from, 700);
@@ -423,10 +474,12 @@
     let backs = 0, seen = 0;
     for (let y = 212; y <= 248; y += 3) for (let x = 155; x <= 192; x += 3) { const p = v.pixel(x, y); seen++; if (isBack(p[0], p[1], p[2])) backs++; }
     out.tray = backs / seen;
+    out.alone = SEATS.every(([x, y]) => seatFree(v, x, y));
+    out.contest = readContest(img, at, v);
     return out;
   }
 
-  const api = { locate, read, prepare, badgeTotal, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BUTTON_SIZE, SPOT };
+  const api = { locate, read, prepare, badgeTotal, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BUTTON_SIZE, SPOT, wordAt, wordPatch };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Reader = api;
 })(typeof self !== 'undefined' ? self : this);
