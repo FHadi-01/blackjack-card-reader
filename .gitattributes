@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Windows needs these line endings in its command files
+*.cmd text eol=crlf
