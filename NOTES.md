@@ -43,7 +43,7 @@ Source: https://www.kamagames.com/terms
 The user knew about the terms and the risk to the account, and chose to have the autopilot press the buttons on the iPad.
 
 - Limits kept on purpose: only a table where both other seats are free, never while a tournament shows, always a limit on hands (200 at most) and losses (50 bets at most), and a stop key. Nothing hides the autopilot from the game.
-- **The tournament panel:** all 14 screenshots show a Star Tournament panel with 317 to 705 players and chip prizes, even at the private table. Those hands count against other people, so it refuses to press while the panel shows.
+- **The tournament panel:** every screenshot shows a Star Tournament panel with hundreds of players and chip prizes, even at the private table. Those hands count against other people, so it refuses to press while the panel shows. On 2026-12-26 the user said the panel cannot be turned off. So at that table the autopilot only points and speaks.
 - **How it presses:** Windows can act as a Bluetooth mouse by itself (HID over GATT, `ipad-mouse.ps1`), without hardware, a driver or admin rights. An earlier note said this needed hardware; that was wrong. The pointer is sent to absolute places. The [phoneuse](https://github.com/lxe/phoneuse) project (MIT licence) measured on iPhones that these land exactly.
 - **The buttons:** Stand, Hit, Split and Double share their places with Clear, Repeat, Double and Deal. The reader checks the words before every press.
 - The pointer rests on empty carpet above the buttons, because a pointer on a button hides its word.
@@ -58,6 +58,17 @@ The user knew about the terms and the risk to the account, and chose to have the
 - The discard tray was empty in the first hand and held cards later. The live reader uses an empty tray as the sign of a shuffle, and tests whether the deck really carries over.
 - The rules above this section came from Texas Poker's blackjack, a different game by the same company.
 
+## What 20 more screenshots showed (2026-12-26)
+
+- **Rows:** four cards fit in a row. The fifth starts a second row on top of the first and hides the suits behind it.
+- **Draw:** its badge is the same dark blue as a loss. Only the cards tell them apart, so without the dealer's cards the result stays unknown.
+- **Blackjack:** gold badge.
+- **Insurance:** a purple "INSURE BET?" sign covers the total. Stand and Hit become No and Yes for half the bet. The dealer looks for blackjack straight after the answer.
+- **Insurance is a bad bet** unless more than 1 in 3 unseen cards are worth ten. With six full decks it is about 31%, so the answer is nearly always No.
+- **Splits:** the right hand is played first. A hand that goes bust is cleared away while the other plays on. A jack and a 10 can be split.
+- **The deck probably carries over:** the discard tray was empty in one picture, and the pile then only grew through all later ones, over about 12 minutes. That shows no shuffle in between, but it is only the drawing on screen. The deck test in the live reader checks the cards themselves.
+- **Window size:** tested on copies from 520 to 1600 pixels wide with samples that left the tested picture out. From 800 up, 98 of 101 cards were read, 3 were unsure and none were wrong. At 650 (table 440 wide) 86 were read, 15 were unsure or missed and none were wrong. At 520 one card was wrong, so the page now warns below a table width of 420.
+
 ## Existing card logger
 
 https://claude.ai/artifact/1EkSuGMkhLTK5wfUkR1ttd (private to the user's Claude account, so it may not open for every tool)
@@ -69,9 +80,8 @@ It tests:
 
 ## Still open
 
-- Does the deck carry over between hands?
+- Does the deck really carry over between hands? The discard pile says so; the cards have not confirmed it yet.
 - Does the pointer land where it is told on a real iPad?
-- Can the Star Tournament be left or hidden at a private table? Until then the autopilot will not press there.
+- Is there any table without the Star Tournament? The user found no way to turn it off, and the autopilot will not press while it shows.
 - Do split aces get only one card each?
-- What do these look like: a draw, a blackjack, an insurance offer, a dealer ace, and hands of five or more cards? The live reader has not been tested on them. The colour of a draw's badge is unknown.
-- The reader has only one example each of the 8, 9, 10 and J. More screenshots with those cards would help.
+- What do these look like: split aces, the betting screen with chips down and Deal lit, a hand of six or more cards, and a dealer with five or more? The live reader has not been tested on them.

@@ -19,13 +19,13 @@ It needs [Node.js](https://nodejs.org) and a way to show the iPad on this PC:
 1. Double-click `Start live reader.cmd` and leave its black window open.
 2. On the iPad, open Control Center, tap Screen Mirroring and pick this PC.
 3. Press **Choose the iPad window** and pick the window with the iPad picture. For a capture stick, press **Use an HDMI capture stick**.
-4. Play. Keep the iPad window open and not minimized, with the blue table at least 350 pixels wide.
+4. Play. Keep the iPad window open and not minimized, with the blue table at least 420 pixels wide, better 600.
 
 A tick beside a total means the cards agree with the total the game shows. If a card cannot be read, the page asks you once and remembers the answer. Tap any card to correct it.
 
 While the dealer's arm covers the face-up card, its value comes from the small total badge beside it.
 
-**Point at the best move** draws over the iPad picture: a glowing frame on the right button and a ring round your bet with your chances to win, draw and lose. **Say it out loud** speaks the move. It calls a move only when it knows your cards and the dealer's card, your total matches the game's, and it is your turn.
+**Point at the best move** draws over the iPad picture: a glowing frame on the right button and a ring round your bet with your chances to win, draw and lose. **Say it out loud** speaks the move. It calls a move only when it knows your cards and the dealer's card, your total matches the game's, and it is your turn. When the game offers insurance, it points at **No** or **Yes** and shows the numbers behind that.
 
 ### Let it press the buttons
 
@@ -41,11 +41,11 @@ This PC becomes a Bluetooth mouse for the iPad. It needs no hardware or extra pr
 
 It presses only while the picture proves all of this:
 
-- Both other seats are free and no tournament is showing. A tournament counts those hands against other people.
+- Both other seats are free and no tournament is showing. A tournament counts those hands against other people. While the Star Tournament panel is on the table, pressing stays off; pointing and speaking still work.
 - Your cards, the dealer's card and your total are certain.
 - The words on the buttons are the expected ones, and the button is lit.
 
-After every press it checks that the table did what the button says. If the aim is off, it stops instead of pressing on. It always has a limit on hands and on losses. If the game asks something it does not know, such as insurance, it waits for you.
+After every press it checks that the table did what the button says. If the aim is off, it stops instead of pressing on. It always has a limit on hands and on losses. If the game offers insurance, it shows its advice and waits for you to answer.
 
 **To stop it:** press Esc or **Stop**. Esc works only while this page is the window in front. Turning off Bluetooth on the iPad, or closing the black window, also stops it.
 
@@ -68,7 +68,8 @@ Everything stays in the `data` folder on this PC, which is never added to Git:
 
 - Made for the blue table with you alone in the middle seat. Other players' cards are not read.
 - The chips on split hands are not read, so a double after a split is logged as a hit marked `unsure`, and its result counts as one bet.
-- Insurance is not covered.
+- A round where insurance was offered is marked `insurance: true`. Whether you took it is not read, so its cost or gain is missing from your result.
+- Six or more cards in one hand, and split aces, have not been tried on real screenshots.
 
 ## Practice table and autopilot
 
@@ -101,7 +102,7 @@ The rules at the bottom of the page can be changed at any time. A rule marked "U
 
 - Stand, hit and double are exact for the cards entered.
 - Split is a close estimate: it does not adjust the second hand's play for cards drawn to the first.
-- Insurance and surrender are not covered.
+- Surrender is not covered. The calculator and the practice table have no insurance; the live reader does.
 - The edge before a hand is exact on the live page and on the practice table at normal speeds. At top speed it is an estimate, usually within 0.1% and within about 0.2% late in the deck.
 
 [TEST_RESULTS.md](TEST_RESULTS.md) compares the odds with a large simulation.
