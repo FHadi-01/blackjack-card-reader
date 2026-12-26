@@ -1,0 +1,432 @@
+/*
+ * Reads a Blackjackist table from one picture. No dependencies; used by live.html and the tests.
+ *
+ * The table art never moves, so the reader finds the blue felt, then looks at fixed places
+ * on it. Positions are in "table units": the felt is 1000 units wide and its bottom edge is
+ * at y = 620. Pictures are { width, height, data } with RGBA bytes, like ImageData.
+ */
+(function (root) {
+  'use strict';
+
+  const DEALER = { top: 320.5, height: 55.5, width: 57.5, pitch: 23.6, scale: 0.9, left: 438 };
+  const PLAYER = { top: 438, height: 62.5, width: 63, pitch: 23.4, scale: 1, starts: [383, 450.5, 526.5] };
+  // The game's buttons and the player's betting circle.
+  const BUTTONS = { stand: [934, 959], hit: [1134, 959], split: [934, 1028], double: [1134, 1028] };
+  const BUTTON_SIZE = [188, 60];
+  const SPOT = { x: 499, y: 527, r: 52 };
+  // Patches inside a card, measured on a player card from its top-left corner.
+  const RANK = { x: 1, y: 2, w: 22, h: 19 };
+  const SUIT = { x: 1, y: 20, w: 19, h: 15 };
+  const DIGIT = { w: 10, h: 14 };
+  const SLACK = 3;            // how far a symbol may sit from its expected place
+  const GOOD = 0.88, GAP = 0.06; // match needed to trust a card, and its lead over the next best
+  const MIN_TABLE = 330;      // felt width in pixels below which ranks blur together
+
+  // ---------- finding the table ----------
+
+  function isFelt(r, g, b) { return b > 120 && r < b * 0.5 && g > b * 0.5 && g < b * 1.02 && b - r > 80; }
+
+  function locate(img) {
+    const { width: W, height: H, data } = img;
+    const step = Math.max(1, Math.floor(W / 400));
+    const w = Math.floor(W / step), h = Math.floor(H / step);
+    const felt = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * step * W + x * step) * 4;
+      if (isFelt(data[i], data[i + 1], data[i + 2])) felt[y * w + x] = 1;
+    }
+    // Largest connected patch of felt colour.
+    const stack = new Int32Array(w * h);
+    let best = null;
+    for (let s = 0; s < felt.length; s++) {
+      if (felt[s] !== 1) continue;
+      let n = 0, top = 1, x0 = w, x1 = 0, y0 = h, y1 = 0;
+      stack[0] = s; felt[s] = 2;
+      while (top) {
+        const p = stack[--top], x = p % w, y = (p - x) / w;
+        n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && felt[p - 1] === 1) { felt[p - 1] = 2; stack[top++] = p - 1; }
+        if (x < w - 1 && felt[p + 1] === 1) { felt[p + 1] = 2; stack[top++] = p + 1; }
+        if (y > 0 && felt[p - w] === 1) { felt[p - w] = 2; stack[top++] = p - w; }
+        if (y < h - 1 && felt[p + w] === 1) { felt[p + w] = 2; stack[top++] = p + w; }
+      }
+      if (!best || n > best.n) best = { n, x0, x1, y0, y1 };
+    }
+    if (!best) return null;
+    // Sharpen the edges to a pixel.
+    const pad = 2 * step;
+    const bx0 = Math.max(0, best.x0 * step - pad), bx1 = Math.min(W, (best.x1 + 1) * step + pad);
+    const by0 = best.y0 * step, by1 = Math.min(H, (best.y1 + 1) * step + pad);
+    const cols = new Int32Array(W), rows = new Int32Array(H);
+    for (let y = by0; y < by1; y++) for (let x = bx0; x < bx1; x++) {
+      const i = (y * W + x) * 4;
+      if (isFelt(data[i], data[i + 1], data[i + 2])) { cols[x]++; rows[y]++; }
+    }
+    let x0 = bx0, x1 = bx1 - 1, y1 = by1 - 1;
+    const need = Math.max(3, (bx1 - bx0) * 0.008);
+    while (x0 < x1 && cols[x0] < need) x0++;
+    while (x1 > x0 && cols[x1] < need) x1--;
+    while (y1 > by0 && rows[y1] < (x1 - x0) * 0.03) y1--;
+    const width = x1 - x0 + 1, shape = (y1 + 1 - by0) / width;
+    // The felt is always about 0.44 as tall as it is wide.
+    if (width < W * 0.2 || width < 120 || shape < 0.36 || shape > 0.52) return null;
+    const k = width / 1000;
+    return { x: x0, y: y1 + 1 - 620 * k, k, width, small: width < MIN_TABLE };
+  }
+
+  // ---------- looking at places on the table ----------
+
+  function view(img, at) {
+    const { width: W, height: H, data } = img;
+    const out = [0, 0, 0];
+    function pixel(tx, ty) { // colour at a place in table units
+      let x = at.x + tx * at.k - 0.5, y = at.y + ty * at.k - 0.5;
+      x = Math.min(W - 1.001, Math.max(0, x)); y = Math.min(H - 1.001, Math.max(0, y));
+      const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = (yi * W + xi) * 4, j = i + W * 4;
+      const a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy;
+      for (let n = 0; n < 3; n++) out[n] = data[i + n] * a + data[i + 4 + n] * b + data[j + n] * c + data[j + 4 + n] * d;
+      return out;
+    }
+    // Grid of colours, one cell per unit*scale, averaged so large pictures do not alias.
+    function grid(tx, ty, w, h, unit) {
+      const g = new Float32Array(w * h * 3), n = at.k * unit > 1.3 ? 3 : 2;
+      for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 3) {
+        for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
+          const p = pixel(tx + (x + (u + 0.5) / n) * unit, ty + (y + (v + 0.5) / n) * unit);
+          g[o] += p[0]; g[o + 1] += p[1]; g[o + 2] += p[2];
+        }
+        g[o] /= n * n; g[o + 1] /= n * n; g[o + 2] /= n * n;
+      }
+      return g;
+    }
+    return { pixel, grid, sharp: at.k > 0.7 };
+  }
+
+  const isPaper = (p) => { const lo = Math.min(p[0], p[1], p[2]); return lo > 120 && Math.max(p[0], p[1], p[2]) - lo < 55; };
+  const isSkin = (r, g, b) => r > 120 && r - g > 22 && g - b > 8 && r - b < 130 && b > 60;
+  const isBack = (r, g, b) => r > 65 && r - g > 48 && r > g * 2 && Math.abs(g - b) < 45 && g < 110;
+
+  // ---------- matching symbols ----------
+
+  // Similarity of two pictures from -1 to 1, whatever their brightness.
+  function flatten(ink) {
+    let m = 0, s = 0;
+    for (const v of ink) m += v;
+    m /= ink.length;
+    const o = new Float32Array(ink.length);
+    for (let i = 0; i < ink.length; i++) { o[i] = ink[i] - m; s += o[i] * o[i]; }
+    s = Math.sqrt(s) || 1;
+    for (let i = 0; i < o.length; i++) o[i] /= s;
+    return o;
+  }
+  function like(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+
+  // Best label for a patch that may be off by up to SLACK units each way.
+  function match(ink, W, spec, samples) {
+    const { w, h } = spec, tries = [], cut = new Float32Array(w * h);
+    for (let dy = 0; dy <= 2 * SLACK; dy++) for (let dx = 0; dx <= 2 * SLACK; dx++) {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cut[y * w + x] = ink[(y + dy) * W + x + dx];
+      tries.push(flatten(cut));
+    }
+    const top = {};
+    for (const s of samples) {
+      let m = top[s.label] === undefined ? -1 : top[s.label];
+      for (const t of tries) { const v = like(t, s.flat); if (v > m) m = v; }
+      top[s.label] = m;
+    }
+    const order = Object.entries(top).sort((a, b) => b[1] - a[1]);
+    if (!order.length) return { label: null, score: 0, lead: 0 };
+    return { label: order[0][0], score: order[0][1], lead: order[0][1] - (order[1] ? order[1][1] : 0) };
+  }
+
+  // Sample pictures are stored as base64 bytes. prepare() makes them ready to compare.
+  function decode(text) {
+    if (typeof Buffer !== 'undefined') return Uint8Array.from(Buffer.from(text, 'base64'));
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  }
+  function encode(bytes) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+    return btoa(String.fromCharCode(...bytes));
+  }
+  function prepare(model) {
+    const ready = (list) => (list || []).map((s) => ({ label: s.label, flat: flatten(decode(s.px)) }));
+    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits) };
+  }
+
+  // ---------- cards ----------
+
+  function cardPatch(v, row, x, spec) {
+    const s = row.scale, w = spec.w + 2 * SLACK, h = spec.h + 2 * SLACK;
+    const g = v.grid(x + (spec.x - SLACK) * s, row.top + (spec.y - SLACK) * s, w, h, s);
+    const ink = new Float32Array(w * h);
+    const print = [];
+    let skin = 0, back = 0, paper = 0;
+    for (let y = 0, i = 0; y < h; y++) for (let c = 0; c < w; c++, i++) {
+      const r = g[i * 3], gr = g[i * 3 + 1], b = g[i * 3 + 2];
+      ink[i] = b - r > 40 ? 0 : 255 - Math.min(r, gr, b); // blue is felt beside the card, not print
+      if (y < SLACK || y >= h - SLACK || c < SLACK || c >= w - SLACK) continue;
+      if (isSkin(r, gr, b)) skin++;
+      if (isBack(r, gr, b)) back++;
+      if (ink[i]) print.push([ink[i], r - gr]);
+      if (isPaper([r, gr, b])) paper++;
+    }
+    const n = spec.w * spec.h;
+    // Red or black: how warm the darkest part of the print is.
+    print.sort((a, b) => b[0] - a[0]);
+    const core = print.slice(0, Math.ceil(n * 0.12));
+    const warm = core.reduce((a, c) => a + c[1], 0) / (core.length || 1);
+    return { ink: v.sharp ? soften(ink, w, h) : ink, w, skin: skin / n, back: back / n, paper: paper / n, red: warm > 45 };
+  }
+  // Most samples come from small pictures. Softening a sharp one makes the two comparable.
+  function soften(ink, w, h) {
+    const o = new Float32Array(ink.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, n = 0;
+      for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) {
+        const X = x + u, Y = y + v, k = (2 - Math.abs(u)) * (2 - Math.abs(v));
+        if (X >= 0 && X < w && Y >= 0 && Y < h) { s += ink[Y * w + X] * k; n += k; }
+      }
+      o[y * w + x] = s / n;
+    }
+    return o;
+  }
+  // The middle of the patch as bytes, for saving as a sample.
+  function sampleOf(patch, spec) {
+    const o = new Uint8Array(spec.w * spec.h);
+    for (let y = 0; y < spec.h; y++) for (let x = 0; x < spec.w; x++) o[y * spec.w + x] = patch.ink[(y + SLACK) * patch.w + x + SLACK];
+    return encode(o);
+  }
+
+  function readCard(v, row, x, model, last) {
+    const p = cardPatch(v, row, x, RANK);
+    const box = { x, y: row.top, w: last ? row.width : row.pitch, h: row.height };
+    if (p.paper < 0.2) return { state: 'covered', box };
+    const m = match(p.ink, p.w, RANK, model.ranks);
+    if (p.skin > 0.12 && m.score < GOOD) return { state: 'covered', box };
+    const s = cardPatch(v, row, x, SUIT);
+    const allowed = s.red ? 'hd' : 'cs';
+    const su = match(s.ink, s.w, SUIT, model.suits.filter((t) => allowed.includes(t.label)));
+    const sure = m.score >= GOOD && m.lead >= GAP;
+    return {
+      state: sure ? 'read' : 'unsure', rank: m.label, suit: su.score > 0.7 ? su.label : null,
+      score: m.score, lead: m.lead, red: s.red, box, px: sampleOf(p, RANK), suitPx: sampleOf(s, SUIT),
+    };
+  }
+
+  // Is the dealer's second card face down? Looks where a face-up card would be blank.
+  function faceDown(v) {
+    const x = DEALER.left + DEALER.pitch, w = DEALER.width, h = DEALER.height;
+    let back = 0, n = 0;
+    for (let y = 0.1; y < 0.27; y += 0.04) for (let u = 0.36; u < 0.94; u += 0.03) {
+      const p = v.pixel(x + u * w, DEALER.top + y * h);
+      n++; if (isBack(p[0], p[1], p[2])) back++;
+    }
+    return back / n > 0.25;
+  }
+
+  // Which columns hold card paper, judged on the thin blank borders above and below the print.
+  function paperColumns(v, row, from, to) {
+    const n = Math.round(to - from), on = new Uint8Array(n), rows = [2.5, 3.5, row.height - 3, row.height - 2];
+    for (let i = 0; i < n; i++) {
+      for (const y of rows) if (isPaper(v.pixel(from + i + 0.5, row.top + y))) { on[i] = 1; break; }
+    }
+    return on;
+  }
+  function runs(on, from, gap, least) {
+    const out = [];
+    let start = -1, end = -1;
+    for (let i = 0; i <= on.length; i++) {
+      if (i < on.length && on[i]) { if (start < 0) start = i; end = i; }
+      else if (start >= 0 && (i === on.length || i - end > gap)) {
+        if (end - start + 1 >= least) out.push({ l: from + start, r: from + end + 1 });
+        start = -1;
+      }
+    }
+    return out;
+  }
+
+  function readHand(v, row, l, r, model) {
+    const count = Math.max(1, Math.floor((r - l - row.width) / row.pitch + 0.65) + 1);
+    const cards = []; // rounds up a little: blur can hide a card's edge but not add one
+    for (let i = 0; i < count; i++) cards.push(readCard(v, row, l + i * row.pitch, model, i === count - 1));
+    return { l, r: l + (count - 1) * row.pitch + row.width, cards };
+  }
+
+  // ---------- total badges ----------
+
+  const BADGE_COLOURS = { // what each badge colour means
+    waiting: [120, 190, 230], won: [5, 185, 10], lost: [5, 90, 170], bust: [235, 5, 5], blackjack: [255, 190, 5],
+  };
+  function readBadge(v, cx, cy, side, model) {
+    // Soft totals such as 8/18 make a wider badge, growing away from the cards.
+    const W = 84, H = 34, x0 = side < 0 ? cx + 22 - W : cx - 22;
+    const g = v.grid(x0, cy - H / 2, W, H, 1);
+    const white = new Uint8Array(W * H);
+    // Fill colour of the middle of the badge, leaving the white digits out.
+    const mid = side < 0 ? W - 22 : 22;
+    const fills = [];
+    for (let y = 0; y < H; y++) for (let x = mid - 14; x < mid + 14; x++) {
+      const i = (y * W + x) * 3, lo = Math.min(g[i], g[i + 1], g[i + 2]), hi = Math.max(g[i], g[i + 1], g[i + 2]);
+      if (hi - lo > 60) fills.push([g[i], g[i + 1], g[i + 2]]);
+    }
+    if (fills.length < 120) return null;
+    const med = [0, 1, 2].map((c) => fills.map((f) => f[c]).sort((a, b) => a - b)[fills.length >> 1]);
+    let kind = null, near = 75;
+    for (const name in BADGE_COLOURS) {
+      const d = Math.hypot(...BADGE_COLOURS[name].map((c, i) => c - med[i]));
+      if (d < near) { near = d; kind = name; }
+    }
+    if (!kind) return null;
+    if (kind === 'blackjack') return { kind, text: '21', score: 1, cells: [] };
+    const lows = [];
+    for (let i = 0; i < g.length; i += 3) lows.push(Math.min(g[i], g[i + 1], g[i + 2]));
+    const floor = Math.min(...med), peak = lows.slice().sort((a, b) => b - a)[Math.floor(lows.length * 0.02)];
+    if (peak - floor < 50) return null;
+    const cut = floor + (peak - floor) * 0.5;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (lows[y * W + x] > cut) white[y * W + x] = 1;
+    }
+    // Groups of touching white pixels are digits.
+    const parts = [], stack = [];
+    for (let s = 0; s < white.length; s++) {
+      if (white[s] !== 1) continue;
+      let xa = W, xb = 0, ya = H, yb = 0, n = 0;
+      stack.push(s); white[s] = 2;
+      while (stack.length) {
+        const p = stack.pop(), x = p % W, y = (p - x) / W;
+        n++; xa = Math.min(xa, x); xb = Math.max(xb, x); ya = Math.min(ya, y); yb = Math.max(yb, y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const X = x + dx, Y = y + dy, q = Y * W + X;
+          if (X >= 0 && X < W && Y >= 0 && Y < H && white[q] === 1) { white[q] = 2; stack.push(q); }
+        }
+      }
+      if (n >= 18 && yb - ya >= 9 && yb - ya < 22 && ya > 0 && yb < H - 1 && xa > 0 && xb < W - 1) parts.push({ xa, xb, ya, yb });
+    }
+    // Plain felt has nearly the same colour as a "lost" badge, so no digits means no badge.
+    if (!parts.length) return null;
+    parts.sort((a, b) => a.xa - b.xa);
+    let text = '', score = 1;
+    const cells = [];
+    for (const p of parts) {
+      const wide = p.xb - p.xa + 1;
+      const pieces = wide > 15 ? 2 : 1; // two digits that touch
+      for (let k = 0; k < pieces; k++) {
+        const a = p.xa + (wide * k) / pieces, b = p.xa + (wide * (k + 1)) / pieces;
+        const px = digitCell(v, x0 + a, cy - H / 2 + p.ya, b - a, p.yb - p.ya + 1, floor, peak);
+        const m = bestDigit(px, (b - a) / (p.yb - p.ya + 1), parts.length > 2 ? model.digits : model.digits.filter((s) => s.label !== '/'));
+        cells.push({ px: encode(px), wide: b - a, tall: p.yb - p.ya + 1 });
+        text += m.label === null ? '?' : m.label; score = Math.min(score, m.score);
+      }
+    }
+    return { kind, text, score, cells };
+  }
+  // A digit stretched to a fixed size.
+  function digitCell(v, x, y, w, h, floor, peak) {
+    const o = new Uint8Array(DIGIT.w * DIGIT.h);
+    for (let j = 0; j < DIGIT.h; j++) for (let i = 0; i < DIGIT.w; i++) {
+      const p = v.pixel(x + ((i + 0.5) / DIGIT.w) * w, y + ((j + 0.5) / DIGIT.h) * h);
+      o[j * DIGIT.w + i] = Math.max(0, Math.min(255, ((Math.min(p[0], p[1], p[2]) - floor) / (peak - floor)) * 255));
+    }
+    return o;
+  }
+  function bestDigit(px, ratio, samples) {
+    const f = flatten(px);
+    let label = null, score = -1;
+    for (const s of samples) {
+      if (s.label === '1' ? ratio > 0.72 : s.label === '/' ? ratio > 0.6 : ratio < 0.36) continue;
+      const m = like(f, s.flat);
+      if (m > score) { score = m; label = s.label; }
+    }
+    return { label, score };
+  }
+  // '8/18' -> 18, '20' -> 20, anything unclear -> null
+  function badgeTotal(b) {
+    if (!b || b.score < 0.75) return null;
+    const m = /^(?:(\d{1,2})\/)?(\d{1,2})$/.exec(b.text);
+    if (!m || (m[1] && Number(m[1]) + 10 !== Number(m[2]))) return null;
+    const t = Number(m[2]);
+    return t >= 1 && t <= 31 ? t : null;
+  }
+
+  // ---------- whose turn it is ----------
+
+  // Which moves the game offers: a button that can be pressed is much brighter than one that
+  // cannot. null when the buttons are not in the picture.
+  function readButtons(img, at, v) {
+    const middle = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+    const felt = middle([[250, 380], [750, 380], [300, 470], [700, 470], [330, 540]].map(([x, y]) => v.pixel(x, y)[2]));
+    const out = {};
+    for (const name in BUTTONS) {
+      const [x, y] = BUTTONS[name];
+      if (at.x + (x + 81) * at.k > img.width || at.y + (y + 25) * at.k > img.height) return null;
+      const r = [], g = [], b = [];
+      for (let i = -80; i <= 80; i += 5) for (const j of [-20, 20]) { const p = v.pixel(x + i, y + j); r.push(p[0]); g.push(p[1]); b.push(p[2]); }
+      const c = [middle(r), middle(g), middle(b)], light = c[2] / felt;
+      if (light < 0.3 || c[2] < c[1] * 1.2 || c[1] < c[0] * 2) return null; // not a blue button
+      out[name] = light > 0.62;
+    }
+    return out;
+  }
+  // The dealer points at the hand being played: 'L', 'M' or 'R'.
+  function readPointer(v) {
+    let best = null, most = 20;
+    for (const [name, x] of [['L', 426], ['M', 493], ['R', 569]]) {
+      let n = 0;
+      for (let j = 404; j <= 428; j += 2) for (let i = -14; i <= 14; i += 2) { const p = v.pixel(x + i, j); if (p[0] > 150 && p[2] > 90 && isSkin(p[0], p[1], p[2])) n++; }
+      if (n > most) { most = n; best = name; }
+    }
+    return best;
+  }
+
+  // ---------- the whole table ----------
+
+  function read(img, at, model) {
+    const v = view(img, at);
+    const out = { hands: [], dealer: { cards: [], badge: null }, doubled: false, tray: null, buttons: readButtons(img, at, v), pointer: readPointer(v) };
+
+    // Dealer: the first card is always in the same place, even under the dealer's arm.
+    const from = DEALER.left - 3, dCols = paperColumns(v, DEALER, from, 700);
+    let right = 0;
+    for (const r of runs(dCols, from, 4, 8)) if (!right || r.l - right < 75) right = r.r;
+    if (faceDown(v)) {
+      const x = DEALER.left + DEALER.pitch, r = x + DEALER.width;
+      out.dealer = {
+        l: DEALER.left, r, badge: readBadge(v, r + 26.5, 391, 1, model),
+        cards: [readCard(v, DEALER, DEALER.left, model, false), { state: 'back', box: { x, y: DEALER.top, w: DEALER.width, h: DEALER.height } }],
+      };
+    } else if (right > DEALER.left + DEALER.width - 8) {
+      const h = readHand(v, DEALER, DEALER.left, right, model);
+      // Require a readable card, so the dealer's hand or printed text cannot count as one.
+      if (h.cards.some((c) => c.state !== 'covered')) out.dealer = { ...h, badge: readBadge(v, h.r + 26.5, 391, 1, model) };
+    }
+    // Player hands: one in the middle, or two after a split.
+    const pFrom = 300, found = runs(paperColumns(v, PLAYER, pFrom, 760), pFrom, 8, PLAYER.width - 14);
+    for (const r of found) {
+      // Hands start at one of three places. Use it, in case the first card's edge was blurred.
+      const start = PLAYER.starts.find((s) => r.l > s - 6 && r.l < s + 30);
+      if (start) r.l = start;
+      const h = readHand(v, PLAYER, r.l, r.r, model);
+      if (h.cards.every((c) => c.state === 'covered')) continue;
+      h.badge = readBadge(v, h.r + 28, 522, 1, model);
+      if (!h.badge) h.badge = readBadge(v, h.l - 27, 522, -1, model);
+      out.hands.push(h);
+    }
+    // A second chip stack beside the first means the bet was doubled.
+    if (out.hands.length === 1) {
+      let felt = 0;
+      for (let y = -5; y <= 5; y += 2) for (let x = -7; x <= 7; x += 2) { const p = v.pixel(539 + x, 556 + y); if (isFelt(p[0], p[1], p[2])) felt++; }
+      out.doubled = felt < 12;
+    }
+    // Discard tray: empty (yellow) right after a shuffle, card backs in it afterwards.
+    let backs = 0, seen = 0;
+    for (let y = 212; y <= 248; y += 3) for (let x = 155; x <= 192; x += 3) { const p = v.pixel(x, y); seen++; if (isBack(p[0], p[1], p[2])) backs++; }
+    out.tray = backs / seen;
+    return out;
+  }
+
+  const api = { locate, read, prepare, badgeTotal, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BUTTON_SIZE, SPOT };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Reader = api;
+})(typeof self !== 'undefined' ? self : this);

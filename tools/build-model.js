@@ -1,0 +1,68 @@
+'use strict';
+/*
+ * Rebuilds card-model.js, the symbols the reader starts out knowing, from labelled
+ * screenshots in tests/screens. Run: npm run build:model
+ */
+const fs = require('fs');
+const path = require('path');
+const R = require('../reader.js');
+const readPng = require('./png.js');
+
+const DIR = path.join(__dirname, '..', 'tests', 'screens');
+const BLANK = R.prepare({ ranks: [], suits: [], digits: [] });
+const VALUE = (r) => (r === 'A' ? 1 : Math.min(10, Number(r) || 10));
+
+// Every labelled symbol in one screenshot.
+function samples(name, label) {
+  const img = readPng(path.join(DIR, `${name}.png`)), t = R.read(img, R.locate(img), BLANK);
+  const out = { ranks: [], suits: [], digits: [] };
+  const card = (c, text, where) => {
+    if (text === '?' || text === 'back') return;
+    if (!c || !c.px) throw new Error(`${name}: no card found at ${where}`);
+    out.ranks.push({ label: text.slice(0, -1), px: c.px, from: name });
+    out.suits.push({ label: text.slice(-1), px: c.suitPx, from: name });
+  };
+  const digits = (b, text, where) => {
+    if (!b || b.cells.length !== text.length) throw new Error(`${name}: expected ${text} on the badge at ${where}`);
+    b.cells.forEach((c, i) => out.digits.push({ label: text[i], px: c.px, from: name }));
+  };
+  label.dealer.forEach((text, i) => card(t.dealer.cards[i], text, `dealer ${i + 1}`));
+  if (label.dealerBadge) digits(t.dealer.badge, String(label.dealerBadge), 'dealer');
+  label.hands.forEach((hand, h) => {
+    hand.forEach((text, i) => card(t.hands[h] && t.hands[h].cards[i], text, `hand ${h + 1}, card ${i + 1}`));
+    const ranks = hand.map((x) => VALUE(x.slice(0, -1))), hard = ranks.reduce((a, b) => a + b, 0);
+    const waiting = label.kinds[h] === 'waiting', soft = ranks.includes(1) && hard + 10 <= 21;
+    digits(t.hands[h].badge, soft && waiting ? `${hard}/${hard + 10}` : String(label.badges[h]), `hand ${h + 1}`);
+  });
+  return out;
+}
+
+function build(skip) {
+  const labels = JSON.parse(fs.readFileSync(path.join(DIR, 'labels.json'), 'utf8'));
+  const extra = JSON.parse(fs.readFileSync(path.join(DIR, 'extra.json'), 'utf8'));
+  const model = { ranks: [...extra.ranks], suits: [...extra.suits], digits: [] };
+  for (const name in labels) {
+    if (name === skip) continue;
+    const s = samples(name, labels[name]);
+    for (const k in s) model[k].push(...s[k]);
+  }
+  return model;
+}
+module.exports = { build, DIR };
+
+if (require.main === module) {
+  const m = build();
+  const text = Object.keys(m).map((k) => `  ${k}: [\n${m[k].map((s) => `    { label: '${s.label}', px: '${s.px}' },`).join('\n')}\n  ],`).join('\n');
+  fs.writeFileSync(path.join(__dirname, '..', 'card-model.js'), `/* Made by tools/build-model.js. Symbols cut from real screenshots; do not edit by hand. */
+(function (root) {
+  'use strict';
+  const model = {
+${text.replace(/^/gm, '  ')}
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = model;
+  else root.CardModel = model;
+})(typeof self !== 'undefined' ? self : this);
+`);
+  const known = [...new Set(m.ranks.map((s) => s.label))];
+  console.log(`${m.ranks.length} rank samples (${known.join(' ')}), ${m.suits.length} suits, ${m.digits.length} digits`);
+}
