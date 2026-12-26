@@ -47,6 +47,7 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **How it presses:** Windows can act as a Bluetooth mouse by itself (HID over GATT, `ipad-mouse.ps1`), without hardware, a driver or admin rights. An earlier note said this needed hardware; that was wrong. The pointer is sent to absolute places. The [phoneuse](https://github.com/lxe/phoneuse) project (MIT licence) measured on iPhones that these land exactly.
 - **The buttons:** Stand, Hit, Split and Double share their places with Clear, Repeat, Double and Deal. The reader checks the words before every press.
 - The pointer rests on empty carpet above the buttons, because a pointer on a button hides its word.
+- After each press the table must do what the button says, or it stops and asks for a new aim. One case shows only the next time: a Double that lands on Hit and makes 21, because the hand ends the same way.
 - **Tested:** publishing the mouse on this PC, every rule, and whole hands on a pretend iPad through real screen capture.
 - **Not tested:** pairing and pressing on a real iPad, a real table without the tournament panel, and the real betting screen with chips down.
 
@@ -72,4 +73,5 @@ It tests:
 - Does the pointer land where it is told on a real iPad?
 - Can the Star Tournament be left or hidden at a private table? Until then the autopilot will not press there.
 - Do split aces get only one card each?
-- What do these look like: a draw, a blackjack, an insurance offer, a dealer ace, and hands of five or more cards? The live reader has not been tested on them.
+- What do these look like: a draw, a blackjack, an insurance offer, a dealer ace, and hands of five or more cards? The live reader has not been tested on them. The colour of a draw's badge is unknown.
+- The reader has only one example each of the 8, 9, 10 and J. More screenshots with those cards would help.

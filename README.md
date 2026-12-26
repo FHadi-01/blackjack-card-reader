@@ -45,7 +45,7 @@ It presses only while the picture proves all of this:
 - Your cards, the dealer's card and your total are certain.
 - The words on the buttons are the expected ones, and the button is lit.
 
-It always has a limit on hands and on losses. If the game asks something it does not know, such as insurance, it waits for you.
+After every press it checks that the table did what the button says. If the aim is off, it stops instead of pressing on. It always has a limit on hands and on losses. If the game asks something it does not know, such as insurance, it waits for you.
 
 **To stop it:** press Esc or **Stop**. Esc works only while this page is the window in front. Turning off Bluetooth on the iPad, or closing the black window, also stops it.
 

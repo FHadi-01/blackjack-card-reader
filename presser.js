@@ -7,17 +7,19 @@
  *   - both other seats are free
  *   - no tournament panel is showing, because those hands count against other people
  *   - the words on the buttons are the expected ones, and the button to press is lit
- * Every run has a limit on hands and on losses.
+ * After every press it checks that the table did what the button says. If not, the aim is off
+ * and it stops after that one press. Every run has a limit on hands and on losses.
  */
 (function (root) {
   'use strict';
   const MOST = { hands: 200, loss: 50 };
   const GRACE = { link: 10000, seats: 1500 }; // how long a check may fail before it stops for good, in ms
+  const ODD = 1000; // how long the table must disagree with the last press before it stops
   const BLIND = 5000; // how long the buttons may be unreadable before it says so
 
   function createPresser({ createAutopilot, advise, press, settings = {} }) {
     const pilot = createAutopilot({ advise, settings: { think: 700, agree: 4, patience: 5000, tries: 2, ...settings } });
-    let broken = {}, blind = null, busy = false, repeated = false, why = '', did = '', last = null, wait = '';
+    let broken = {}, blind = null, busy = false, bets = {}, made = null, why = '', did = '', last = null, wait = '';
 
     const rules = (now) => [
       { id: 'link', text: 'iPad connected', ok: now.connected, grace: GRACE.link, stop: 'The iPad disconnected.' },
@@ -40,15 +42,32 @@
 
     function stop(reason) { if (pilot.on) pilot.stop(reason); why = reason; }
 
-    function carryOut(action, reading) {
+    // Did the table do something other than the button I meant? Then the press landed elsewhere.
+    function missed(v, state) {
+      const h = made && v && !v.betting && v.id === made.id && v.hands[made.hand];
+      if (!h) return false;
+      const split = v.hands.length > made.hands, card = !split && h.cards.length > made.cards;
+      const over = state.dealerDone || state.hands.some((x) => x.kind), doubled = !!state.doubled && !made.doubled;
+      return {
+        stand: split || card, split: card || doubled || (over && !split),
+        hit: split || doubled || (over && !card), double: split || (over && !card) || (card && v.turn === true && v.hands.length === 1),
+      }[made.move];
+    }
+
+    function carryOut(action, reading, v, state) {
       const bet = action.kind === 'deal', lit = reading.buttons || {};
       // Before a hand the same places say Clear, Repeat, Double and Deal.
       const button = bet ? (lit.double ? 'double' : 'hit') : action.move;
       if (reading.stage !== (bet ? 'bet' : 'play') || !lit[button]) return;
+      // Each only once per bet: a press that lands on Double by mistake would double the bet every time.
       if (bet && button === 'hit') {
-        if (repeated) return stop('I pressed Repeat, but Deal did not light up. Please place the bet yourself.');
-        repeated = true;
-      } else repeated = false;
+        if (bets.hit && !bets.double) return stop('I pressed Repeat, but Deal did not light up. Please place the bet yourself.');
+        bets = { hit: true };
+      } else if (bet) {
+        if (bets.double) return stop('I pressed Deal, but no hand started. Check your bet, then set the aim again.');
+        bets.double = true;
+      }
+      made = bet ? null : { id: v.id, hand: action.hand, move: action.move, hands: v.hands.length, cards: v.hands[action.hand].cards.length, doubled: !!state.doubled, odd: null };
       const word = bet ? (button === 'hit' ? 'Repeat' : 'Deal') : action.move[0].toUpperCase() + action.move.slice(1);
       busy = true;
       Promise.resolve().then(() => press(button)).then(() => { did = word; }, (e) => stop(`Could not press ${word}: ${e.message}`)).then(() => { busy = false; });
@@ -65,10 +84,14 @@
       const v = look(now);
       if (now.reading && !now.reading.stage) { if (blind === null) blind = time; } else blind = null;
       if (blind !== null && time - blind >= BLIND) wait = 'I can’t read the buttons. If the game is asking you something, answer it yourself.';
-      if (!busy && (!bad.length || !pilot.on)) {
+      if (v && !v.betting) bets = {};
+      if (!missed(v, now.state)) { if (made) made.odd = null; } else if (made.odd === null) made.odd = time;
+      else if (pilot.on && time - made.odd >= ODD) stop(`I pressed ${did || made.move}, but the table did something else. Please set the aim again.`);
+      const odd = pilot.on && made && made.odd !== null; // press nothing more until that is clear
+      if (!busy && !odd && (!bad.length || !pilot.on)) {
         const was = pilot.on;
         last = pilot.step(v, time);
-        if (last.action) carryOut(last.action, now.reading);
+        if (last.action) carryOut(last.action, now.reading, v, now.state);
         if (was && !last.on) why = last.why;
       }
       return { on: pilot.on, why, did, wait, rules: list, ready: !bad.length, blocked: bad.length ? bad[0].stop : '', tally: last ? last.tally : { rounds: 0, net: 0, moves: 0 } };
@@ -81,12 +104,12 @@
         if (bad) { why = bad.stop; return false; }
         pilot.set.maxRounds = Math.max(1, Math.min(MOST.hands, Math.round(hands) || 25));
         pilot.set.stopLoss = Math.max(1, Math.min(MOST.loss, Math.round(loss) || 10));
-        broken = {}; blind = null; repeated = false; why = ''; did = '';
+        broken = {}; blind = null; bets = {}; made = null; why = ''; did = '';
         pilot.start();
         return true;
       },
       // A result that could not be read counts as a loss, so the limit can only stop too early.
-      finished(record) { if (pilot.on) pilot.finished(record.hands.reduce((a, h) => a + (h.net === null || h.net === undefined ? (h.doubled ? -2 : -1) : h.net), 0)); },
+      finished(record) { bets = {}; if (pilot.on) pilot.finished(record.hands.reduce((a, h) => a + (h.net === null || h.net === undefined ? (h.doubled ? -2 : -1) : h.net), 0)); },
       get on() { return pilot.on; },
     };
   }

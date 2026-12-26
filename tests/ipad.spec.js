@@ -13,6 +13,14 @@ const site = require('./site.js')(test, expect, () => mouse);
 const W = 900, H = 660, AT = { x: 150, y: 20, k: 0.55 };
 const where = (n) => { const a = R.locate(readPng(path.join(pretend.SCREENS, `${n}.png`))); return { src: pretend.picture(n), x: a.x, y: a.y, k: a.k }; };
 
+// Where the pretend pointer is in the picture on the page, as parts of its width and height.
+const spot = (page) => page.evaluate(() => {
+  const v = document.getElementById('view'), d = v.getContext('2d').getImageData(0, 0, v.width, v.height).data, xs = [], ys = [];
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 210 && d[i + 1] < 60 && d[i + 2] > 210) { xs.push((i / 4) % v.width); ys.push(Math.floor(i / 4 / v.width)); }
+  const mid = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+  return xs.length < 8 ? null : [mid(xs) / v.width, mid(ys) / v.height];
+});
+
 test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops for a tournament', async () => {
   test.setTimeout(120000);
   const browser = await pretend.open(chromium), timers = [];
@@ -20,7 +28,7 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
   try {
     const context = await browser.newContext({ viewport: { width: 1240, height: 940 } });
     const ipad = await context.newPage();
-    await ipad.setContent(`<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><div style="position:absolute;left:20px;top:20px;width:1200px"><canvas id="c" width="${W}" height="${H}" style="width:100%;display:block"></canvas><i id="dot" style="position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:#bbb"></i></div><b id="clock" style="position:absolute;left:0;top:0;color:#444"></b>`);
+    await ipad.setContent(`<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><div style="position:absolute;left:20px;top:20px;width:1200px"><canvas id="c" width="${W}" height="${H}" style="width:100%;display:block"></canvas><i id="dot" style="position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:#f0f"></i></div><b id="clock" style="position:absolute;left:0;top:0;color:#444"></b>`);
     // The real game always moves. A tab that stands still may never send its last picture.
     await ipad.evaluate(() => { let n = 0; setInterval(() => { document.getElementById('clock').textContent = ++n % 10; }, 250); });
     const shots = Object.fromEntries(['bet', 'turn', '21', '19'].map((n) => [n, where(n)]));
@@ -60,6 +68,7 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
       if (what !== 'press') return;
       const b = button(x, y);
       pressed.push(`${screen.name} ${b}`);
+      if (screen.name === 'bet' && !screen.lit.includes(b)) return; // a dimmed button does nothing
       if (screen.name === 'bet' && b === 'hit') await show({ lit: ['double'] });
       else if (screen.name === 'bet' && b === 'double') await show({ name: '21' }); // 7 and ace against 2
       else if (screen.name === '21') { hands++; later(300, () => ({ name: '19' })); later(1900, () => ({ name: 'bet', lit: ['hit'], contest: hands === 2 })); }
@@ -74,17 +83,21 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
     await expect(go).toBeDisabled();
     await page.getByRole('button', { name: 'Connect the iPad' }).click();
     await page.getByRole('button', { name: 'Set the aim' }).click();
+    const spots = [[-1, -1]];
     for (let i = 1; i <= 4; i++) {
       await expect(page.locator('#aim-help')).toContainText(`Click ${i} of 4`);
-      // Click where the pointer shows in the picture, as a person would.
-      const [fx, fy] = require('../presser.js').TARGETS[i - 1], view = await page.locator('#view').boundingBox();
-      const tab = await ipad.evaluate(() => [innerWidth, innerHeight]), tall = (1200 * H) / W;
-      await page.mouse.click(view.x + ((20 + fx * 1200) / tab[0]) * view.width, view.y + ((20 + fy * tall) / tab[1]) * view.height);
+      // Find the pointer in the picture and click it, as a person would. It must have moved and come to rest.
+      let seen = null;
+      await expect.poll(async () => { const p = await spot(page), still = p && seen && Math.hypot(p[0] - seen[0], p[1] - seen[1]) < 0.003; seen = p; return !!still && Math.hypot(p[0] - spots.at(-1)[0], p[1] - spots.at(-1)[1]) > 0.05; }, { intervals: [200], timeout: 15000 }).toBe(true);
+      spots.push(seen);
+      const view = await page.locator('#view').boundingBox();
+      await page.mouse.click(view.x + seen[0] * view.width, view.y + seen[1] * view.height);
     }
     await expect(page.locator('#aim-help')).toContainText('visiting the four buttons');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-aim.png`, fullPage: true });
     await page.getByRole('button', { name: 'Yes, use this' }).click();
     expect(pressed).toEqual([]); // aiming never presses
+    console.log('pointer seen at', JSON.stringify(spots.slice(1).map((p) => p.map((n) => Number(n.toFixed(3))))), 'picture', await page.evaluate(() => { const v = document.getElementById('view'); return `${v.width}x${v.height}`; }));
 
     await expect(go).toBeEnabled();
     await go.click();
