@@ -8,11 +8,15 @@
 (function (root) {
   'use strict';
 
-  const DEALER = { top: 320.5, height: 55.5, width: 57.5, pitch: 23.6, scale: 0.9, left: 438 };
-  const PLAYER = { top: 438, height: 62.5, width: 63, pitch: 23.4, scale: 1, starts: [383, 450.5, 526.5] };
+  // rise: how much higher each card sits than the one before it.
+  const DEALER = { top: 320.5, height: 55.5, width: 57.5, pitch: 23.6, scale: 0.9, rise: 0.5, left: 438 };
+  const PLAYER = { top: 438, height: 62.5, width: 63, pitch: 23.4, scale: 1, rise: 1.25, starts: [383, 450.5, 526.5] };
+  const PER_ROW = 4;          // the fifth card starts a second row, on top of the first
+  const SECOND = { x: -3, y: 18.5 }; // where that row starts, compared with the first
   // The game's buttons and the player's betting circle.
   const BUTTONS = { stand: [934, 959], hit: [1134, 959], split: [934, 1028], double: [1134, 1028] };
   const BUTTON_SIZE = [188, 60];
+  const MAY_SAY = { stand: ['STAND', 'CLEAR', 'NO'], hit: ['HIT', 'REPEAT'], split: ['DOUBLE', 'UNDO'], double: ['DOUBLE', 'DEAL'] };
   const SPOT = { x: 499, y: 527, r: 52 };
   // Patches inside a card, measured on a player card from its top-left corner.
   const RANK = { x: 1, y: 2, w: 22, h: 19 };
@@ -22,7 +26,7 @@
   const SEATS = [[-15, 655], [1015, 655]];
   const SLACK = 3;            // how far a symbol may sit from its expected place
   const GOOD = 0.88, GAP = 0.06; // match needed to trust a card, and its lead over the next best
-  const MIN_TABLE = 330;      // felt width in pixels below which ranks blur together
+  const MIN_TABLE = 420;      // felt width in pixels below which too many cards stay unsure
 
   // ---------- finding the table ----------
 
@@ -140,7 +144,7 @@
     }
     const order = Object.entries(top).sort((a, b) => b[1] - a[1]);
     if (!order.length) return { label: null, score: 0, lead: 0 };
-    return { label: order[0][0], score: order[0][1], lead: order[0][1] - (order[1] ? order[1][1] : 0) };
+    return { label: order[0][0], score: order[0][1], lead: order[0][1] - (order[1] ? order[1][1] : 0), all: top };
   }
 
   // Sample pictures are stored as base64 bytes. prepare() makes them ready to compare.
@@ -229,8 +233,8 @@
   }
 
   // Which columns hold card paper, judged on the thin blank borders above and below the print.
-  function paperColumns(v, row, from, to) {
-    const n = Math.round(to - from), on = new Uint8Array(n), rows = [2.5, 3.5, row.height - 3, row.height - 2];
+  function paperColumns(v, row, from, to, rows = [2.5, 3.5, row.height - 3, row.height - 2]) {
+    const n = Math.round(to - from), on = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       for (const y of rows) if (isPaper(v.pixel(from + i + 0.5, row.top + y))) { on[i] = 1; break; }
     }
@@ -249,11 +253,33 @@
     return out;
   }
 
-  function readHand(v, row, l, r, model) {
-    const count = Math.max(1, Math.floor((r - l - row.width) / row.pitch + 0.65) + 1);
-    const cards = []; // rounds up a little: blur can hide a card's edge but not add one
-    for (let i = 0; i < count; i++) cards.push(readCard(v, row, l + i * row.pitch, model, i === count - 1));
-    return { l, r: l + (count - 1) * row.pitch + row.width, cards };
+  // Rounds up a little: blur can hide a card's edge but not add one.
+  const cardsIn = (row, l, r) => Math.max(1, Math.floor((r - l - row.width) / row.pitch + 0.65) + 1);
+  function readRow(v, row, l, count, model) {
+    const cards = [];
+    for (let i = 0; i < count; i++) cards.push(readCard(v, { ...row, top: row.top - i * row.rise }, l + i * row.pitch, model, i === count - 1));
+    return cards;
+  }
+  function readHand(v, row, l, r, model, covered) {
+    const count = cardsIn(row, l, r), cards = readRow(v, row, l, count, model);
+    const hand = { l, r: l + (count - 1) * row.pitch + row.width, cards };
+    if (count < PER_ROW || covered) return hand;
+    // A second row can only be told from the first by its lower part, which sticks out below.
+    const s = row.scale, low = { ...row, top: row.top + SECOND.y * s }, l2 = l + SECOND.x * s, from = l2 - 6;
+    const run = runs(paperColumns(v, low, from, from + 6 * row.pitch + row.width, [12, 8, 4, 2, 0.5, -0.5, -1.5].map((d) => row.height - d * s)), from, 6, row.width - 14)[0];
+    if (!run || run.l > l2 + 12) return hand;
+    const more = readRow(v, low, l2, cardsIn(row, l2, run.r), model);
+    // It hides the suits of the cards behind it.
+    const end = l2 + (more.length - 1) * row.pitch + row.width;
+    for (const c of cards) if (c.suit && c.box.x < end) c.suit = null;
+    return { ...hand, cards: [...cards, ...more] };
+  }
+
+  // The purple "INSURE BET?" sign hangs over the lower half of the cards and the total.
+  function signUp(v) {
+    let n = 0, seen = 0;
+    for (const x of [417, 421, 425, 574, 578, 581]) for (let y = 488; y <= 520; y += 4) { const p = v.pixel(x, y); seen++; if (p[0] > 80 && p[2] > 90 && p[1] < p[0] * 0.6 && p[1] < p[2] * 0.6) n++; }
+    return n / seen > 0.7;
   }
 
   // ---------- total badges ----------
@@ -369,9 +395,9 @@
       // White letters mean it can be pressed. Compared with the button itself, so a brighter picture changes nothing.
       const text = wordAt(v, x, y);
       out[name] = text.white / c[2] > 1.13;
-      if (words && words.length) said[name] = nameOfWord(v, text, words);
+      if (words && words.length) said[name] = nameOfWord(v, text, words, MAY_SAY[name]);
     }
-    const stage = said.stand === 'STAND' && said.hit === 'HIT' ? 'play' : said.stand === 'CLEAR' && said.hit === 'REPEAT' && said.double === 'DEAL' ? 'bet' : null;
+    const stage = said.stand === 'STAND' && said.hit === 'HIT' ? 'play' : said.stand === 'CLEAR' && said.hit === 'REPEAT' && said.double === 'DEAL' ? 'bet' : said.stand === 'NO' && said.split === 'UNDO' ? 'insure' : null;
     return { lit: out, stage };
   }
   // Where the letters on a button are, and how white the whitest of them get.
@@ -388,9 +414,11 @@
     for (let i = 0; i < ink.length; i++) ink[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
     return ink;
   }
-  function nameOfWord(v, text, words) {
+  // The best match of all words counts, but it only has to beat the others that this button can show.
+  function nameOfWord(v, text, words, may) {
     const m = match(wordPatch(v, text, SLACK), WORD.w + 2 * SLACK, WORD, words);
-    return m.score > 0.8 && m.lead > 0.12 ? m.label : null;
+    const next = Math.max(...may.filter((l) => l !== m.label).map((l) => m.all[l] || 0));
+    return may.includes(m.label) && m.score > 0.8 && m.score - next > 0.12 ? m.label : null;
   }
 
   // Is anyone else playing? Both other seats show a plus sign when they are free.
@@ -438,7 +466,7 @@
     const out = { hands: [], dealer: { cards: [], badge: null }, doubled: false, tray: null, buttons: b.lit, stage: b.stage, pointer: readPointer(v) };
 
     // Dealer: the first card is always in the same place, even under the dealer's arm.
-    const from = DEALER.left - 3, dCols = paperColumns(v, DEALER, from, 700);
+    const from = DEALER.left - 3, dCols = paperColumns(v, DEALER, from, 620); // the chip rack's white edge starts at 629
     let right = 0;
     for (const r of runs(dCols, from, 4, 8)) if (!right || r.l - right < 75) right = r.r;
     if (faceDown(v)) {
@@ -453,22 +481,25 @@
       if (h.cards.some((c) => c.state !== 'covered')) out.dealer = { ...h, badge: readBadge(v, h.r + 26.5, 391, 1, model) };
     }
     // Player hands: one in the middle, or two after a split.
-    const pFrom = 300, found = runs(paperColumns(v, PLAYER, pFrom, 760), pFrom, 8, PLAYER.width - 14);
+    const pFrom = 300, sign = signUp(v);
+    if (sign) out.stage = 'insure'; // easier to see than the small words on the buttons
+    const found = runs(paperColumns(v, PLAYER, pFrom, 760, sign ? [2.5, 3.5] : undefined), pFrom, 8, PLAYER.width - 14);
     for (const r of found) {
       // Hands start at one of three places. Use it, in case the first card's edge was blurred.
       const start = PLAYER.starts.find((s) => r.l > s - 6 && r.l < s + 30);
       if (start) r.l = start;
-      const h = readHand(v, PLAYER, r.l, r.r, model);
+      const h = readHand(v, PLAYER, r.l, r.r, model, sign);
       if (h.cards.every((c) => c.state === 'covered')) continue;
-      h.badge = readBadge(v, h.r + 28, 522, 1, model);
-      if (!h.badge) h.badge = readBadge(v, h.l - 27, 522, -1, model);
+      h.badge = sign ? null : readBadge(v, h.r + 28, 522, 1, model);
+      if (!h.badge && !sign) h.badge = readBadge(v, h.l - 27, 522, -1, model);
       out.hands.push(h);
     }
-    // A second chip stack beside the first means the bet was doubled.
-    if (out.hands.length === 1) {
-      let felt = 0;
-      for (let y = -5; y <= 5; y += 2) for (let x = -7; x <= 7; x += 2) { const p = v.pixel(539 + x, 556 + y); if (isFelt(p[0], p[1], p[2])) felt++; }
-      out.doubled = felt < 12;
+    // A second chip stack beside the first means the bet was doubled. After a split the other hand's
+    // chips lie there, and when a hand ends your own hand reaches over it to take the chips.
+    if (out.hands.length === 1 && out.hands[0].l > 420 && out.hands[0].l < 490) {
+      let felt = 0, skin = 0;
+      for (let y = -5; y <= 5; y += 2) for (let x = -7; x <= 7; x += 2) { const p = v.pixel(539 + x, 556 + y); if (isFelt(p[0], p[1], p[2])) felt++; else if (isSkin(p[0], p[1], p[2])) skin++; }
+      out.doubled = felt < 12 && skin < 12;
     }
     // Discard tray: empty (yellow) right after a shuffle, card backs in it afterwards.
     let backs = 0, seen = 0;

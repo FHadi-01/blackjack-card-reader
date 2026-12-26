@@ -85,21 +85,21 @@
     if (state) {
       if (last && state.start !== last.start) last = null;
       if (state.up && state.hands.every((h) => h.known && h.cards.length > 1)) picture('play', state);
-      if (state.hands.some((h) => h.kind)) picture('end', state);
+      if (state.hands.every((h) => h.kind)) picture('end', state);
     }
     drawView();
     showStatus();
     guide();
     ipad.step(Date.now());
     const facts = JSON.stringify([state && [state.split, state.doubled, state.up, state.dealerDone, state.faceDown, state.dealerTotal, state.tray < T.EMPTY_TRAY, state.legal, state.active,
-      [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind])], last && last.id, mode]);
+      [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind]), state.asking, state.over], last && last.id, mode]);
     if (facts !== shown) { shown = facts; render(); }
   }
 
   // ---------- the autopilot, pointing instead of pressing ----------
 
   const asView = () => (!state ? null : {
-    id: state.start, betting: false, turn: state.dealerDone || state.hands.some((h) => h.kind) ? false : state.turn, legal: state.legal, active: state.active, up: state.up && state.up.rank, split: state.split,
+    id: state.start, betting: false, turn: state.turn, legal: state.legal, active: state.active, up: state.up && state.up.rank, split: state.split,
     hands: state.hands.map((h) => ({ cards: h.cards.map((c) => c.rank), known: h.known, check: h.check })),
   });
   // Odds for one hand, worked out once for each situation.
@@ -117,14 +117,15 @@
   }
   const pilot = window.Autopilot.createAutopilot({ advise: (v, i) => odds(v, i).a, settings: { think: 0, agree: 2, tries: 1, patience: Infinity } });
   const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView() }), advise: (v, i) => odds(v, i).a });
-  let aim = '', needs = [];
+  let aim = '', needs = [], asked = null;
 
   // The mirrored picture only goes one way, so the "player" here shows you the button.
   const pointer = {
     act(a) {
       const line = NAMES[a.move];
-      if ($('speak').checked && 'speechSynthesis' in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(state.split ? `Hand ${a.hand + 1}: ${line}` : line)); }
+      pointer.say(state.split ? `Hand ${a.hand + 1}: ${line}` : line);
     },
+    say(line) { if ($('speak').checked && 'speechSynthesis' in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(line)); } },
   };
   function guide() {
     const want = $('point').checked || $('speak').checked;
@@ -132,9 +133,12 @@
     const v = asView(), s = pilot.step(v, Date.now());
     needs = s.checks;
     if (s.action) pointer.act(s.action);
-    const show = want && at && s.ready && s.plan && s.plan.move && s.phase === 'watching' || s.action ? s.plan.move : '';
-    const chances = show && v ? odds(v, s.plan.hand).d : null;
-    const key = JSON.stringify([show, at && [at.x, at.y, at.k], view.height, v && v.id, v && v.hands]);
+    // For insurance the same places say No and Yes.
+    const side = want && at && state && state.asking ? insured() : null;
+    if (side && asked !== state.start) { asked = state.start; pointer.say(side.take ? 'Take insurance' : 'No insurance'); }
+    const show = side ? (side.take ? 'hit' : 'stand') : want && at && s.ready && s.plan && s.plan.move && s.phase === 'watching' || s.action ? s.plan.move : '';
+    const chances = show && !side && v ? odds(v, s.plan.hand).d : null;
+    const key = JSON.stringify([show, !!side, at && [at.x, at.y, at.k], view.height, v && v.id, v && v.hands]);
     if (key === aim) return;
     aim = key;
     if (!show || !$('point').checked) { $('hud').replaceChildren(); return; }
@@ -146,7 +150,7 @@
     const tag = place(onPicture ? bx : S.x, onPicture ? R.BUTTONS.stand[1] - bh / 2 - 8 : S.y + S.r + 62, 0, 0);
     $('hud').replaceChildren(...[
       ring && el('div', { style: hold }, ring), onPicture ? el('div', { class: 'halo', style: place(bx - bw / 2, by - bh / 2, bw, bh) }) : null,
-      el('div', { class: 'say', style: { left: tag.left, top: tag.top } }, NAMES[show]),
+      el('div', { class: 'say', style: { left: tag.left, top: tag.top } }, side ? (side.take ? 'Yes' : 'No') : NAMES[show]),
     ].filter(Boolean));
   }
 
@@ -292,7 +296,7 @@
     if (h.cards.length < 2) return block(name, 'Dealing', 'Waiting for your cards.');
     if (!h.known) return block(name, 'Reading', 'Waiting for a clear view of your cards.');
     if (h.total > 21) return block(name, 'Bust', `You have ${h.total}.`, 'lost');
-    if (h.kind) { const r = h.kind === 'bust' ? 'lost' : h.kind; return block(name, RESULTS[r], `You have ${h.total}.`, r); }
+    if (h.kind) { const r = T.settle(state).hands[i].result; return block(name, RESULTS[r] || 'Hand over', `You have ${h.total}.`, r); }
     if (state.dealerDone) return block(name, 'Dealer’s turn', `You have ${h.total}.`);
     if (!state.up) return block(name, 'Dealer’s card?', 'Waiting to see the dealer’s face-up card or its badge.');
     const { a, d } = odds(asView(), i);
@@ -307,6 +311,15 @@
       d && (!state.split || i === (state.active || 0)) ? el('div', {}, el('h2', {}, 'Where the dealer will finish'), C.dealer(d), over ? null : el('p', { class: 'fact' }, el('strong', {}, pct(d.bust)), ' chance the next card busts you')) : null);
   }
 
+  // A side bet that the dealer's hidden card is worth ten.
+  const insured = () => { const h = state.hands[0]; return h.known ? T.insurance({ hand: h.cards.map((c) => c.rank), seen: gone(state.tray) }) : null; };
+  function insuranceAdvice() {
+    const a = insured();
+    if (!a) return block('', 'Insurance?', 'Waiting for a clear view of your cards.');
+    return block('', a.take ? 'Take insurance' : 'No insurance',
+      `The dealer has blackjack ${pct(a.chance)} of the time. Insurance only pays off above 33.3%, so taking it ${a.value < 0 ? 'costs' : 'wins'} ${Math.abs(a.value).toFixed(3)} of a bet on average.`);
+  }
+
   function lastHand() {
     const r = last, nets = r.hands.map((h) => h.net), net = nets.includes(null) ? null : nets.reduce((a, b) => a + b, 0);
     const slip = r.moves.filter((m) => m.move !== m.best && m.cost > 1e-9 && !m.unsure);
@@ -318,8 +331,8 @@
 
   function render() {
     drawCards(); drawAsk();
-    const playing = state && !state.dealerDone && !state.hands.some((h) => h.kind);
-    $('odds').replaceChildren(...(state ? [...state.hands.map(advice), ...(playing ? [el('h2', {}, 'What I need before I call a move'), C.checks(needs)] : [])] : last ? [lastHand()] : [block('', 'Ready', 'The best move and your chances appear here as soon as your cards are dealt.')]));
+    const playing = state && !state.over && !state.asking;
+    $('odds').replaceChildren(...(state ? [...(state.asking ? [insuranceAdvice()] : state.hands.map(advice)), ...(playing ? [el('h2', {}, 'What I need before I call a move'), C.checks(needs)] : [])] : last ? [lastHand()] : [block('', 'Ready', 'The best move and your chances appear here as soon as your cards are dealt.')]));
     const out = state ? gone(state.tray) : seen;
     $('left').hidden = mode !== 'carry';
     $('left').replaceChildren(el('strong', {}, String(Math.max(0, 312 - out.length))), ' of 312 cards left');

@@ -11,5 +11,22 @@
   "23": {"dealer": ["7c", "2h", "6s", "Qc"], "dealerBadge": 25, "hands": [["3c", "Kh", "7d"]], "badges": [20], "kinds": ["waiting"], "offers": "", "pointer": null},
   "24": {"dealer": ["9c", "7c", "5h"], "hands": [["8h", "2h", "2c", "7d"]], "badges": [19], "kinds": ["lost"], "offers": "", "pointer": null},
   "25": {"dealer": ["?", "back"], "dealerBadge": 10, "hands": [["5c", "Ac"]], "badges": [16], "kinds": ["waiting"], "offers": "shd", "pointer": "M"},
-  "26": {"dealer": ["?", "?", "?"], "hands": [["Kc", "7h"]], "badges": [17], "kinds": ["won"], "offers": "", "pointer": null}
+  "26": {"dealer": ["?", "?", "?"], "hands": [["Kc", "7h"]], "badges": [17], "kinds": ["won"], "offers": "", "pointer": null},
+  "27": {"dealer": ["?", "back"], "dealerBadge": 10, "hands": [["5?", "2?", "9?", "2c", "3c"]], "badges": [21], "kinds": ["waiting"], "offers": "", "pointer": "M"},
+  "28": {"dealer": ["4h", "back"], "hands": [["Qc", "Kh"], ["Qd", "3c", "6h"]], "badges": [20, 19], "kinds": ["waiting", "waiting"], "offers": "sh", "pointer": "R"},
+  "29": {"dealer": ["?", "?", "?"], "hands": [["5?", "2?", "9?", "2c", "3c"]], "badges": [21], "kinds": ["won"], "offers": "", "pointer": null},
+  "33": {"dealer": ["?", "back"], "dealerBadge": 10, "hands": [["3?", "A?", "4?", "Ah", "Jh"]], "badges": [19], "kinds": ["waiting"], "offers": "sh", "pointer": "M"},
+  "34": {"dealer": ["?", "back"], "dealerBadge": 4, "hands": [["9s", "9h"]], "badges": [18], "kinds": ["waiting"], "offers": "shdp", "pointer": "M"},
+  "35": {"dealer": ["4c", "Qd", "10c"], "dealerBadge": 24, "hands": [["9h", "8s"]], "badges": [17], "kinds": ["won"], "offers": "", "pointer": "L"},
+  "36": {"dealer": ["Ac", "back"], "dealerBadge": 11, "hands": [["3d", "Kd"]], "badges": [null], "kinds": [null], "offers": "sh", "pointer": null, "stage": "insure"},
+  "37": {"dealer": ["2d", "back"], "dealerBadge": 2, "hands": [["2h", "5d", "8d", "5d"], ["2h", "3c", "7s", "6h"]], "badges": [20, 18], "kinds": ["waiting", "waiting"], "offers": "sh", "pointer": "L"},
+  "38": {"dealer": ["2d", "4s", "2d", "As"], "dealerBadge": 19, "hands": [["2h", "5d", "8d", "5d"], ["2h", "3c", "7s", "6h"]], "badges": [20, 18], "kinds": ["won", "lost"], "offers": "", "pointer": null},
+  "39": {"dealer": ["Ah", "back"], "dealerBadge": 11, "hands": [["4d", "9c"]], "badges": [null], "kinds": [null], "offers": "sh", "pointer": null, "stage": "insure"},
+  "40": {"dealer": ["Ah", "Qd"], "dealerBadge": 21, "hands": [["4d", "9c"]], "badges": [13], "kinds": ["lost"], "offers": "", "pointer": null, "stage": "insure"},
+  "41": {"dealer": ["Js", "10d"], "dealerBadge": 20, "hands": [["2?", "8?", "4?", "Ac", "6s"]], "badges": [21], "kinds": ["won"], "offers": "", "pointer": null},
+  "42": {"dealer": ["6c", "back"], "dealerBadge": 6, "hands": [["Jc", "5s", "Kd"], ["10c", "5c", "4s"]], "badges": [25, 19], "kinds": ["lost", "waiting"], "offers": "", "pointer": "L"},
+  "43": {"dealer": ["6c", "9d", "8d"], "dealerBadge": 23, "hands": [["10c", "5c", "4s"]], "badges": [19], "kinds": ["won"], "offers": "", "pointer": null},
+  "44": {"dealer": ["6d", "2s", "6s", "Qs"], "hands": [["A?", "4?", "A?", "As", "4h"]], "badges": [21], "kinds": ["won"], "offers": "", "pointer": null},
+  "45": {"dealer": ["?", "?"], "hands": [["Ah", "Qs"]], "badges": [21], "kinds": ["blackjack"], "offers": "", "pointer": null, "stage": "bet"},
+  "46": {"dealer": ["9d", "2h", "10h"], "hands": [["5s", "Js", "6d"]], "badges": [21], "kinds": ["lost"], "offers": "", "pointer": null}
 }

@@ -54,6 +54,30 @@ test('points at the best button on the iPad picture, and can say it', async ({ p
   await expect(page.locator('#hud .say')).toHaveCount(0);
 });
 
+test('answers the insurance question', async ({ page }) => {
+  site.watch(page);
+  await page.addInitScript(() => { window.said = []; speechSynthesis.speak = (u) => window.said.push(u.text); });
+  await page.goto(site.url);
+  await page.getByLabel('Say it out loud').check();
+  await page.locator('#file').setInputFiles(path.join(SCREENS, '36.png'));
+  await expect(page.locator('.call')).toHaveText('No insurance');
+  await expect(page.locator('#odds')).toContainText('Insurance only pays off above 33.3%');
+  await expect(page.locator('#hud .say')).toHaveText('No');
+  // "No" is where Stand usually is: the left button of the upper pair.
+  const [h, v] = [await page.locator('.halo').boundingBox(), await page.locator('#view').boundingBox()];
+  expect([(h.x + h.width / 2 - v.x) / v.width > 0.86, (h.y + h.height / 2 - v.y) / v.height > 0.92]).toEqual([false, false]);
+  expect(await page.evaluate(() => window.said)).toEqual(['No insurance']);
+});
+
+test('reads a hand of five cards on two rows', async ({ page }) => {
+  site.watch(page);
+  await page.goto(site.url);
+  await page.locator('#file').setInputFiles(path.join(SCREENS, '33.png'));
+  await expect(page.locator('#table')).toContainText('19 ✓');
+  await expect(page.locator('#table').getByRole('button', { name: /, change it$/ })).toHaveCount(6);
+  await expect(page.locator('.call')).toHaveText('Stand');
+});
+
 test('fits a narrow window', async ({ page }) => {
   site.watch(page);
   await page.setViewportSize({ width: 360, height: 740 });

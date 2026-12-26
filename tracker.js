@@ -39,7 +39,7 @@
     const newRound = (time) => ({
       start: time, end: time, split: false, doubled: 0, slots: {}, sizes: {}, up: createVote(), tray: [],
       kinds: {}, badges: {}, dealerTotal: createVote(), fixed: {}, faceDown: false, dealerDone: false,
-      legal: null, offered: '', pointer: null,
+      legal: null, offered: '', pointer: null, asked: 0, asking: false,
     });
     const slot = (key) => round.slots[key] || (round.slots[key] = { ranks: createVote(), suits: createVote(), unclear: 0, last: null });
 
@@ -95,10 +95,13 @@
       });
       const dt = round.dealerTotal.top();
       // Whose turn: null when the buttons are not in the picture.
-      const legal = round.legal, turn = legal ? legal.stand || legal.hit : null;
+      const legal = round.legal, active = !round.split ? 0 : round.pointer === 'L' ? 0 : round.pointer === 'R' ? 1 : null;
+      // One split hand can go bust while the other is still being played.
+      const over = round.dealerDone || hands.every((h) => h.kind), done = over || (active !== null && !!hands[active].kind);
+      const turn = done ? false : legal ? legal.stand || legal.hit : null;
       return {
-        start: round.start, split: round.split, doubled: round.doubled >= AGREE, hands, dealer, up: upCard(dealer),
-        dealerTotal: dt ? Number(dt) : null, faceDown: round.faceDown, dealerDone: round.dealerDone, tray: median(round.tray), legal, turn, active: !round.split ? 0 : round.pointer === 'L' ? 0 : round.pointer === 'R' ? 1 : null,
+        start: round.start, split: round.split, doubled: round.doubled >= AGREE, insurance: round.asked >= 2, asking: round.asking, hands, dealer, up: upCard(dealer),
+        dealerTotal: dt ? Number(dt) : null, faceDown: round.faceDown, dealerDone: round.dealerDone, tray: median(round.tray), legal, turn, active, over,
       };
     }
 
@@ -168,11 +171,14 @@
         if (b && b.kind !== 'waiting') (round.kinds[w] || (round.kinds[w] = createVote())).add(b.kind);
       });
       // Two pictures in a row must agree, so a button caught while fading does not count.
-      // Before a hand the same buttons say Clear, Repeat, Double and Deal, so none of them is a move.
-      const legal = r.buttons && r.stage === 'bet' ? { stand: false, hit: false, split: false, double: false } : r.buttons || null;
+      // Before a hand the same buttons say Clear, Repeat, Double and Deal, and for insurance No and
+      // Yes, so none of them is a move then.
+      const legal = r.buttons && (r.stage === 'bet' || r.stage === 'insure') ? { stand: false, hit: false, split: false, double: false } : r.buttons || null;
       const offered = JSON.stringify(legal);
       if (offered === round.offered) round.legal = legal;
       round.offered = offered;
+      const asking = r.stage === 'insure' && !!r.buttons && r.buttons.hit;
+      round.asking = asking && ++round.asked >= 2;
       if (r.pointer) round.pointer = r.pointer;
       if (r.doubled && r.hands.length === 1 && !round.split) round.doubled++;
 
@@ -230,7 +236,12 @@
       else if (natural && dealerTotal) byCards = dealerNatural ? 'draw' : 'blackjack';
       else if (t && dealerNatural) byCards = 'lost';
       else if (t && dealerTotal) byCards = dealerTotal > 21 || t > dealerTotal ? 'won' : t < dealerTotal ? 'lost' : 'draw';
-      const byColour = { won: natural ? 'blackjack' : 'won', lost: 'lost', bust: 'lost', blackjack: 'blackjack' }[h.kind] || null;
+      // A draw has the same dark blue badge as a loss, so only the cards can tell them apart. A gold
+      // badge shows your blackjack before the dealer's cards are known.
+      const either = h.kind === 'lost' && byCards === null;
+      const byColour = byCards === 'draw' && ['lost', 'blackjack'].includes(h.kind) || either ? null
+        : { won: natural ? 'blackjack' : 'won', lost: 'lost', bust: 'lost', blackjack: 'blackjack' }[h.kind] || null;
+      if (either) problems.push(`hand ${i + 1} was lost or a draw; the dealer's cards were not seen`);
       if (byCards && byColour && byCards !== byColour) problems.push(`hand ${i + 1} looks ${byCards} from the cards but ${byColour} from its badge`);
       const result = byColour || byCards;
       const doubled = !s.split && s.doubled; // the chips of split hands are not read
@@ -242,7 +253,7 @@
     const complete = dealerKnown && (cardTotal >= 17 || early) && s.hands.every((h) => h.known) && !problems.length;
     return {
       start: s.start, hands, split: s.split,
-      dealer: { cards: s.dealer.map(text), total: dealerTotal }, up: s.up && s.up.rank,
+      dealer: { cards: s.dealer.map(text), total: dealerTotal }, up: s.up && s.up.rank, ...(s.insurance ? { insurance: true } : {}),
       emptyTray: s.tray !== null && s.tray < EMPTY_TRAY, complete, problems,
     };
   }
@@ -268,6 +279,13 @@
       counts, hand: hand.map(value), up: value(up), rules, fromSplit: split, pair,
       spare: Math.max(0, rules.maxHands - 2), matching: counts[value(hand[0])],
     });
+  }
+
+  // The insurance side bet: half your bet, paid 2 to 1 when the dealer's hidden card is worth ten.
+  // `chance` is how likely that is. It must beat one in three.
+  function insurance({ hand, others = [], seen = [] }) {
+    const counts = countsWithout([...hand, 'A', ...others, ...seen]), chance = counts[10] / counts.reduce((a, b) => a + b, 0);
+    return { chance, take: chance > 1 / 3, value: (3 * chance - 1) / 2 }; // value: average result, in bets
   }
 
   // Works out what you did at each step of a finished hand and what it cost on average.
@@ -330,7 +348,7 @@
     return s;
   }
 
-  const api = { createTracker, settle, review, advise, deckTest, summary, allCards, total, value, RANKS, EMPTY_TRAY };
+  const api = { createTracker, settle, review, advise, insurance, deckTest, summary, allCards, total, value, RANKS, EMPTY_TRAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Tracker = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -13,9 +13,9 @@ const BLANK = R.prepare({ ranks: [], suits: [], digits: [] });
 const VALUE = (r) => (r === 'A' ? 1 : Math.min(10, Number(r) || 10));
 
 // The words on the buttons: a bright, a dim and a large picture of each.
-const WORDS = [...['14', '19', '17'].flatMap((n) => [[n, 'stand', 'STAND'], [n, 'hit', 'HIT']]), ['bet', 'stand', 'CLEAR'], ['bet', 'hit', 'REPEAT'], ['bet', 'split', 'DOUBLE'], ['bet', 'double', 'DEAL']];
+const WORDS = [...['14', '19', '17'].flatMap((n) => [[n, 'stand', 'STAND'], [n, 'hit', 'HIT']]), ['bet', 'stand', 'CLEAR'], ['bet', 'hit', 'REPEAT'], ['bet', 'split', 'DOUBLE'], ['bet', 'double', 'DEAL'], ...['36', '40'].flatMap((n) => [[n, 'stand', 'NO'], [n, 'split', 'UNDO']])];
 
-// Every labelled symbol in one screenshot.
+// Every labelled symbol in one screenshot. "5?" is a five whose suit is hidden, "?" a hidden card.
 function samples(name, label) {
   const img = readPng(path.join(DIR, `${name}.png`)), t = R.read(img, R.locate(img), BLANK);
   const out = { ranks: [], suits: [], digits: [] };
@@ -23,9 +23,10 @@ function samples(name, label) {
     if (text === '?' || text === 'back') return;
     if (!c || !c.px) throw new Error(`${name}: no card found at ${where}`);
     out.ranks.push({ label: text.slice(0, -1), px: c.px, from: name });
-    out.suits.push({ label: text.slice(-1), px: c.suitPx, from: name });
+    if (text.slice(-1) !== '?') out.suits.push({ label: text.slice(-1), px: c.suitPx, from: name });
   };
   const digits = (b, text, where) => {
+    if (b && b.kind === 'blackjack') return; // told by its gold colour, not read
     if (!b || b.cells.length !== text.length) throw new Error(`${name}: expected ${text} on the badge at ${where}`);
     b.cells.forEach((c, i) => out.digits.push({ label: text[i], px: c.px, from: name }));
   };
@@ -33,6 +34,7 @@ function samples(name, label) {
   if (label.dealerBadge) digits(t.dealer.badge, String(label.dealerBadge), 'dealer');
   label.hands.forEach((hand, h) => {
     hand.forEach((text, i) => card(t.hands[h] && t.hands[h].cards[i], text, `hand ${h + 1}, card ${i + 1}`));
+    if (label.badges[h] === null) return; // behind the insurance sign
     const ranks = hand.map((x) => VALUE(x.slice(0, -1))), hard = ranks.reduce((a, b) => a + b, 0);
     const waiting = label.kinds[h] === 'waiting', soft = ranks.includes(1) && hard + 10 <= 21;
     digits(t.hands[h].badge, soft && waiting ? `${hard}/${hard + 10}` : String(label.badges[h]), `hand ${h + 1}`);
@@ -40,19 +42,22 @@ function samples(name, label) {
   return out;
 }
 
+// Cut out once per run: the test builds a model without each screenshot in turn.
+const cut = {}, words = [];
 function build(skip) {
   const labels = JSON.parse(fs.readFileSync(path.join(DIR, 'labels.json'), 'utf8'));
   const extra = JSON.parse(fs.readFileSync(path.join(DIR, 'extra.json'), 'utf8'));
   const model = { ranks: [...extra.ranks], suits: [...extra.suits], digits: [] };
   for (const name in labels) {
     if (name === skip) continue;
-    const s = samples(name, labels[name]);
+    const s = cut[name] || (cut[name] = samples(name, labels[name]));
     for (const k in s) model[k].push(...s[k]);
   }
-  model.words = WORDS.map(([name, button, label]) => {
+  if (!words.length) words.push(...WORDS.map(([name, button, label]) => {
     const img = readPng(path.join(DIR, `${name}.png`)), v = R.view(img, R.locate(img));
     return { label, px: R.encode(Uint8Array.from(R.wordPatch(v, R.wordAt(v, ...R.BUTTONS[button])))), from: name };
-  });
+  }));
+  model.words = words;
   return model;
 }
 module.exports = { build, DIR };

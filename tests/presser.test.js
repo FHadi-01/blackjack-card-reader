@@ -37,7 +37,7 @@ function rehearsal({ change = () => {}, fail, react = true, slip = {}, seed = 5 
     const betting = !hand || (hand.over && !still);
     if (still) still--;
     const buttons = betting ? { ...NONE, hit: !placed, double: placed } : hand.legal;
-    const n = { connected: true, aimed: true, reading: { stage: betting ? 'bet' : 'play', buttons, alone: true, contest: false }, state: betting ? null : { dealerDone: hand.over, doubled: hand.hands.length === 1 && hand.hands[0].doubled, hands: hand.hands.map(() => ({ kind: null })) },
+    const n = { connected: true, aimed: true, reading: { stage: betting ? 'bet' : 'play', buttons, alone: true, contest: false }, state: betting ? null : { over: hand.over, doubled: hand.hands.length === 1 && hand.hands[0].doubled, hands: hand.hands.map(() => ({ kind: null })) },
       view: betting ? null : { id, betting: false, turn: hand.turn, legal: hand.legal, active: hand.active, up: hand.up.rank, split: hand.split, hands: hand.hands.map((h) => ({ cards: h.cards.map((c) => c.rank), known: true, check: 'agrees' })) } };
     change(n, { pressed, records, time });
     return n;

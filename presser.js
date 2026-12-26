@@ -31,12 +31,12 @@
     // What the autopilot gets to see. Anything unclear becomes "not your turn".
     function look({ reading, state, view }) {
       if (!reading) return null;
-      const lit = reading.buttons || {}, playing = state && !state.dealerDone && !state.hands.some((h) => h.kind);
+      const lit = reading.buttons || {}, playing = state && !state.over;
       if (reading.stage === 'bet' && !playing) {
-        wait = lit.double || lit.hit ? '' : 'Place your first bet by hand. After that I repeat it.';
+        wait = state || lit.double || lit.hit ? '' : 'Place your first bet by hand. After that I repeat it.';
         return { id: `bet ${!!lit.hit} ${!!lit.double}`, betting: !!(lit.double || lit.hit), turn: false, legal: null, active: null, up: null, split: false, hands: [] };
       }
-      wait = '';
+      wait = state && state.asking ? 'The game is asking about insurance. Answer it yourself; the advice is above.' : '';
       return view && (reading.stage === 'play' ? view : { ...view, turn: false });
     }
 
@@ -47,7 +47,7 @@
       const h = made && v && !v.betting && v.id === made.id && v.hands[made.hand];
       if (!h) return false;
       const split = v.hands.length > made.hands, card = !split && h.cards.length > made.cards;
-      const over = state.dealerDone || state.hands.some((x) => x.kind), doubled = !!state.doubled && !made.doubled;
+      const over = state.over || !!state.hands[made.hand].kind, doubled = !!state.doubled && !made.doubled;
       return {
         stand: split || card, split: card || doubled || (over && !split),
         hit: split || doubled || (over && !card), double: split || (over && !card) || (card && v.turn === true && v.hands.length === 1),
@@ -83,7 +83,7 @@
       }
       const v = look(now);
       if (now.reading && !now.reading.stage) { if (blind === null) blind = time; } else blind = null;
-      if (blind !== null && time - blind >= BLIND) wait = 'I can’t read the buttons. If the game is asking you something, answer it yourself.';
+      if (blind !== null && time - blind >= BLIND) wait = 'I can’t read the buttons. Make the iPad window bigger, or answer the game if it is asking you something.';
       if (v && !v.betting) bets = {};
       if (!missed(v, now.state)) { if (made) made.odd = null; } else if (made.odd === null) made.odd = time;
       else if (pilot.on && time - made.odd >= ODD) stop(`I pressed ${did || made.move}, but the table did something else. Please set the aim again.`);

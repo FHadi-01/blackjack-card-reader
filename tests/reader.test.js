@@ -17,16 +17,17 @@ const EMPTY = { hands: [], dealer: { cards: [], badge: null }, doubled: false, t
 for (const n in LABELS) {
   test(`reads screenshot ${n}`, () => {
     const t = look(n), want = LABELS[n];
-    const names = (cards) => cards.map((c) => (c.state === 'read' ? c.rank + c.suit : c.state === 'back' ? 'back' : '?'));
+    const names = (cards) => cards.map((c) => (c.state === 'read' ? c.rank + (c.suit || '?') : c.state === 'back' ? 'back' : '?'));
     if (want.dealer.some((c) => c !== '?')) assert.deepEqual(names(t.dealer.cards), want.dealer);
     assert.deepEqual(t.hands.map((h) => names(h.cards)), want.hands);
     assert.deepEqual(t.hands.map((h) => R.badgeTotal(h.badge)), want.badges);
-    assert.deepEqual(t.hands.map((h) => h.badge.kind), want.kinds);
+    assert.deepEqual(t.hands.map((h) => h.badge && h.badge.kind), want.kinds);
     if (want.dealerBadge) assert.equal(R.badgeTotal(t.dealer.badge), want.dealerBadge);
     assert.equal(t.doubled, !!want.doubled);
     const letter = { stand: 's', hit: 'h', double: 'd', split: 'p' };
     assert.equal(['stand', 'hit', 'double', 'split'].filter((m) => t.buttons[m]).map((m) => letter[m]).join(''), want.offers);
     assert.equal(t.pointer, want.pointer);
+    assert.equal(t.stage, want.stage || 'play');
   });
 }
 
@@ -92,6 +93,55 @@ test('follows a split', () => {
   assert.deepEqual([right.turn, right.active], [true, 1]);
   assert.equal(play(['20', 5]).last.legal.split, true);
   assert.equal(play(['14', 5], ['15', 5]).last.turn, false);
+});
+
+test('follows a hand of five cards, with the fifth on a second row', () => {
+  const now = play(['33', 5]).last.hands[0];
+  assert.deepEqual([now.cards.map((c) => c.rank), now.total, now.check], [['3', 'A', '4', 'A', 'J'], 19, 'agrees']);
+  const r = play(['41', 5], [EMPTY, 8]).done[0];
+  assert.deepEqual([r.hands[0].cards, r.hands[0].total, r.hands[0].result, r.dealer.total, r.complete], [['2?', '8?', '4?', 'Ac', '6s'].map((c) => c.replace('?', '')), 21, 'won', 20, true]);
+});
+
+test('one split hand can go bust while the other plays on', () => {
+  const { last, done } = play(['42', 5], ['43', 5], [EMPTY, 8]);
+  assert.equal(last, null);
+  assert.deepEqual(done[0].hands.map((h) => [h.total, h.result, h.net]), [[25, 'lost', -1], [19, 'won', 1]]);
+  assert.deepEqual([done[0].dealer.total, done[0].complete], [23, true]);
+  const both = play(['37', 5], ['38', 5], [EMPTY, 8]).done[0];
+  assert.deepEqual(both.hands.map((h) => h.net), [1, -1]);
+  // The right hand is bust, the dealer points at the left one, and it is still your turn.
+  const r = look('37'), s = play([{ ...r, hands: [r.hands[0], { ...r.hands[1], badge: { ...r.hands[1].badge, kind: 'lost' } }] }, 5]).last;
+  assert.deepEqual([s.over, s.active, s.turn], [false, 0, true]);
+  const other = play([{ ...r, pointer: 'R', hands: [r.hands[0], { ...r.hands[1], badge: { ...r.hands[1].badge, kind: 'lost' } }] }, 5]).last;
+  assert.equal(other.turn, false);
+});
+
+test('a draw is not a loss, though its badge has the same colour', () => {
+  const r = play(['46', 5], [EMPTY, 8]).done[0];
+  assert.deepEqual([r.hands[0].total, r.dealer.total, r.hands[0].result, r.hands[0].net, r.hands[0].doubled, r.problems], [21, 21, 'draw', 0, false, []]);
+  // With the dealer's cards unseen it could be either, so it is not counted as a loss.
+  const hidden = play([{ ...look('46'), dealer: { cards: [], badge: null } }, 5], [EMPTY, 8]).done[0];
+  assert.deepEqual([hidden.hands[0].result, hidden.complete], [null, false]);
+});
+
+test('knows the insurance question, and that its buttons are not moves', () => {
+  const s = play(['39', 5]).last;
+  assert.deepEqual([s.asking, s.turn, s.up.rank, s.hands[0].cards.map((c) => c.rank)], [true, false, 'A', ['4', '9']]);
+  assert.deepEqual(s.legal, { stand: false, hit: false, split: false, double: false });
+  const { done, last } = play(['39', 5], ['40', 5], [EMPTY, 8]);
+  assert.equal(last, null);
+  assert.deepEqual([done[0].hands[0].result, done[0].dealer.cards, done[0].insurance, done[0].complete], ['lost', ['Ah', 'Qd'], true, true]);
+  const a = T.insurance({ hand: ['4', '9'] });
+  assert.ok(!a.take && Math.abs(a.chance - 96 / 309) < 1e-12 && a.value < 0);
+  assert.equal(T.insurance({ hand: ['4', '9'], seen: Array(30).fill('5').map((_, i) => '2356'[i % 4]) }).take, true); // many small cards gone
+});
+
+test('your blackjack counts one and a half, and a draw against the dealer’s', () => {
+  const deal = look('45'), end = { ...deal, dealer: look('35').dealer };
+  const r = play([deal, 5], [end, 5], [EMPTY, 8]).done[0];
+  assert.deepEqual([r.hands[0].result, r.hands[0].net, r.problems], ['blackjack', 1.5, []]);
+  const tie = play([deal, 5], [{ ...deal, dealer: look('40').dealer }, 5], [EMPTY, 8]).done[0];
+  assert.deepEqual([tie.hands[0].result, tie.hands[0].net, tie.problems], ['draw', 0, []]);
 });
 
 test('a menu over the table does not end or repeat a hand', () => {
