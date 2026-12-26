@@ -1,0 +1,22 @@
+{
+  "name": "blackjack-odds",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blackjack win-chance calculator that runs locally in a browser. Manual card entry only.",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test tests/engine.test.js",
+    "test:page": "playwright test",
+    "simulate": "node simulate.js",
+    "simulate:quick": "node simulate.js --quick"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1"
+  }
+}

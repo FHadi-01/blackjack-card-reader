@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Blocks every network request: the page only works with what is in this folder. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src data:">
+<title>Blackjack odds</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Blackjack odds</h1>
+  <fieldset class="mode">
+    <legend class="hidden">Deck</legend>
+    <label><input type="radio" name="mode" value="fresh"><span>Reshuffled every hand</span></label>
+    <label><input type="radio" name="mode" value="carry"><span>Deck carries over</span></label>
+  </fieldset>
+  <p id="left" class="left" aria-live="polite"></p>
+  <button id="shuffle" type="button">New shuffle</button>
+</header>
+
+<main>
+  <section class="table" aria-label="Cards">
+    <div id="zones"></div>
+    <div id="keys" class="keys" role="group" aria-label="Add a card"></div>
+    <div class="actions">
+      <button id="undo" type="button">Undo</button>
+      <button id="splitBtn" type="button">I split this pair</button>
+      <button id="next" type="button" class="primary">Next hand</button>
+    </div>
+    <p class="hint">Keyboard: A, 2–9, 0 for ten, J, Q, K. Backspace undoes, Enter starts the next hand.</p>
+  </section>
+
+  <section class="odds" aria-label="Odds" aria-live="polite" id="odds"></section>
+</main>
+
+<section class="rules" aria-labelledby="rulesTitle">
+  <h2 id="rulesTitle">Table rules</h2>
+  <div id="rules"></div>
+</section>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
