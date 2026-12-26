@@ -1,3 +1,5 @@
 node_modules/
 test-results/
 playwright-report/
+# Hands, pictures and taught cards from the live reader
+data/

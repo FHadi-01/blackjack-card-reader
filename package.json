@@ -2,13 +2,15 @@
   "name": "blackjack-odds",
   "version": "1.0.0",
   "private": true,
-  "description": "Blackjack win-chance calculator that runs locally in a browser. Manual card entry only.",
+  "description": "Blackjack win-chance calculator and live table reader that run locally in a browser.",
   "scripts": {
     "lint": "eslint .",
-    "test": "node --test tests/engine.test.js",
+    "test": "node --test tests/engine.test.js tests/reader.test.js tests/play.test.js tests/serve.test.js",
     "test:page": "playwright test",
     "simulate": "node simulate.js",
-    "simulate:quick": "node simulate.js --quick"
+    "simulate:quick": "node simulate.js --quick",
+    "live": "node serve.js --open",
+    "build:model": "node tools/build-model.js"
   },
   "engines": {
     "node": ">=22.13"

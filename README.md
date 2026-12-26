@@ -1,12 +1,68 @@
 # Blackjack odds
 
-A blackjack win-chance calculator that runs in your browser on your own PC.
+Tools that run on your own PC. Double-click `Start live reader.cmd` and use the links at the top of the page:
 
-**To use it, double-click `index.html`.** There is nothing to install, and it works offline.
+- **Live reader:** watches a mirrored iPad playing Blackjackist, reads the cards, points at the best move and saves every hand.
+- **Practice table:** a blackjack table where the autopilot finds the best move and plays it by itself, or you play and it checks you.
+- **Analysis:** everything measured so far, next to what perfect play and ordinary luck would give.
+- **Calculator:** you enter the cards by hand. Double-click `index.html`. There is nothing to install, and it works offline.
 
-You enter every card by hand. The page never reads the screen, connects to a game or plays for you, and its security policy blocks all network requests.
+The autopilot plays the practice table only. In the real game it points and you press: nothing here connects to Blackjackist or taps anything in it.
 
-## Using it
+## Live reader
+
+It needs [Node.js](https://nodejs.org) and a way to show the iPad on this PC:
+
+- **Wi-Fi:** an AirPlay receiver such as [uxplay-windows](https://github.com/leapbtw/uxplay-windows) (`winget install leapbtw.uxplay`). The iPad and PC must be on the same network.
+- **Cable:** a USB-C or Lightning to HDMI adapter and an HDMI capture stick. A plain charging cable cannot carry the picture.
+
+1. Double-click `Start live reader.cmd` and leave its black window open.
+2. On the iPad, open Control Center, tap Screen Mirroring and pick this PC.
+3. Press **Choose the iPad window** and pick the window with the iPad picture. For a capture stick, press **Use an HDMI capture stick**.
+4. Play. Keep the iPad window open and not minimized, with the blue table at least 350 pixels wide.
+
+A tick beside a total means the cards agree with the total the game shows. If a card cannot be read, the page asks you once and remembers the answer. Tap any card to correct it.
+
+While the dealer's arm covers the face-up card, its value comes from the small total badge beside it.
+
+**Point at the best move** draws over the iPad picture: a glowing frame on the right button and a ring round your bet with your chances to win, draw and lose. **Say it out loud** speaks the move. It calls a move only when it knows your cards and the dealer's card, your total matches the game's, and it is your turn.
+
+### What it saves
+
+Everything stays in the `data` folder on this PC, which is never added to Git:
+
+| File | What it holds |
+|---|---|
+| `rounds.jsonl` | One line per round: cards with suits, totals, result, your moves, the best moves and what each other move cost |
+| `pictures/` | Two pictures per round, of the table only, named after the round's `id` in `rounds.jsonl`. About 0.1 MB each; can be switched off |
+| `samples.jsonl` | Cards you named for it |
+| `practice.jsonl` | One line per hand from the practice table. Clearing it on the analysis page renames the old file and keeps it |
+
+`complete: false` marks a round where something was hidden or did not add up. Leave those out when training another reader.
+
+### Limits
+
+- Made for the blue table with you alone in the middle seat. Other players' cards are not read.
+- The chips on split hands are not read, so a double after a split is logged as a hit marked `unsure`, and its result counts as one bet.
+- Insurance is not covered.
+
+## Practice table and autopilot
+
+Press **Start autopilot** and watch, or press **Deal** and play yourself (keys: S stand, H hit, D double, P split, Enter deal). Choose the speed, whether the deck carries over, the bet size, and when the autopilot must stop. At top speed it plays thousands of hands in a few seconds.
+
+Beside the table you see what every move is worth, where the dealer will finish, the chance that the next card busts you, the cards left, and your edge on the next hand.
+
+## Analysis
+
+Choose the iPad hands or the practice hands. It shows your result against expected and normal luck, how hands ended, results by dealer card, starting hand and card count, each kind of move with its mistakes and their cost, whether the cards look fair, and whether the deck carries over. Hover over a chart for exact figures, or open **Show the numbers** under it.
+
+It takes hundreds of thousands of hands before the small house edge shows through luck, so trust the expected figures more than a short run of results.
+
+## For developers: connecting the autopilot to something else
+
+`autopilot.js` decides and never touches a screen. Give it what is known (`view`) and it returns an `action` for a player to carry out. A player is any object with `act(action)`; the comment at the top of the file lists the fields. `practice.js` has a player that presses the practice table's buttons, and `live.js` has one that points.
+
+## Using the calculator
 
 1. Tap your two cards, then the dealer's face-up card. The page follows that order for you.
 2. Read the best move, your chances if you stand, and the average result of each move for a 1 chip bet.
@@ -22,6 +78,7 @@ The rules at the bottom of the page can be changed at any time. A rule marked "U
 - Stand, hit and double are exact for the cards entered.
 - Split is a close estimate: it does not adjust the second hand's play for cards drawn to the first.
 - Insurance and surrender are not covered.
+- The edge before a hand is exact on the live page and on the practice table at normal speeds. At top speed it is an estimate, usually within 0.1% and within about 0.2% late in the deck.
 
 [TEST_RESULTS.md](TEST_RESULTS.md) compares the odds with a large simulation.
 
@@ -31,9 +88,11 @@ These need [Node.js](https://nodejs.org) 22.13 or newer. Run `npm install` once 
 
 | Command | What it checks |
 |---|---|
-| `npm test` | The odds engine, including against a plain card-by-card calculation |
+| `npm test` | The odds engine, the card reader against 13 real screenshots, the practice table, the autopilot, the analysis and the local server |
 | `npm run simulate` | The odds against random play; rewrites `TEST_RESULTS.md` |
-| `npm run test:page` | The page itself, in Microsoft Edge |
+| `npm run test:page` | Every page in Microsoft Edge, including the autopilot at work and whole hands through real screen capture |
 | `npm run lint` | Common coding mistakes |
 
 GitHub runs all of these on every push and pull request, with a smaller simulation.
+
+To teach the reader from new screenshots for good, add them to `tests/screens` with their cards in `labels.json`, then run `npm run build:model`.

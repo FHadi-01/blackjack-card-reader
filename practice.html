@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src 'self'">
+<title>Practice table</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="live.css">
+<link rel="stylesheet" href="play.css">
+</head>
+<body class="wide">
+<header>
+  <h1>Practice table</h1>
+  <nav aria-label="Pages"><a href="/">Live reader</a><a href="/practice" aria-current="page">Practice table</a><a href="/analysis">Analysis</a><a href="/calculator">Rules and calculator</a></nav>
+</header>
+
+<main class="play">
+  <section aria-label="Table">
+    <div id="stage" class="stage"></div>
+    <form id="controls" class="controls">
+      <button id="auto" type="button" class="primary">Start autopilot</button>
+      <label>Speed <select id="speed"><option value="0.7">Slow</option><option value="1.4" selected>Normal</option><option value="5">Fast</option><option value="0">As fast as possible</option></select></label>
+      <label>Deck <select id="mode"><option value="carry">Carries over</option><option value="fresh">Shuffled every hand</option></select></label>
+      <label>Bet <select id="bets"><option value="flat">Always 1</option><option value="edge">More when the odds favour me</option></select></label>
+      <label>Stop after <select id="rounds"><option value="0">Never</option><option>25</option><option>100</option><option>1000</option><option>10000</option></select> hands</label>
+      <label>or down <select id="loss"><option value="0">No limit</option><option>10</option><option>25</option><option>100</option></select> bets</label>
+    </form>
+    <p id="status" class="status" role="status"></p>
+    <div class="under">
+      <div id="shoe" class="shoe-left"></div>
+      <div id="session" class="session"></div>
+    </div>
+  </section>
+  <aside id="panel" class="cockpit" aria-label="Odds"></aside>
+</main>
+
+<script src="engine.js"></script>
+<script src="tracker.js"></script>
+<script src="odds.js"></script>
+<script src="table.js"></script>
+<script src="autopilot.js"></script>
+<script src="analysis.js"></script>
+<script src="shared.js"></script>
+<script src="cockpit.js"></script>
+<script src="stage.js"></script>
+<script src="charts.js"></script>
+<script src="practice.js"></script>
+</body>
+</html>

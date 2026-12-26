@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Only talks to the small server on this computer (serve.js). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src blob: mediastream:; worker-src 'self'">
+<title>Blackjack live reader</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="live.css">
+<link rel="stylesheet" href="play.css">
+</head>
+<body class="wide">
+<header>
+  <h1>Live reader</h1>
+  <fieldset class="mode">
+    <legend class="hidden">Deck</legend>
+    <label><input type="radio" name="mode" value="fresh"><span>Reshuffled every hand</span></label>
+    <label><input type="radio" name="mode" value="carry"><span>Deck carries over</span></label>
+  </fieldset>
+  <p id="left" class="left" hidden></p>
+  <nav aria-label="Pages"><a href="/" aria-current="page">Live reader</a><a href="/practice">Practice table</a><a href="/analysis">Analysis</a><a href="/calculator">Rules and calculator</a></nav>
+</header>
+
+<main class="play">
+  <section aria-label="Screen">
+    <div class="screen">
+      <canvas id="view" width="1280" height="800"></canvas>
+      <div id="hud" class="hud" aria-hidden="true"></div>
+      <div id="setup" class="setup">
+        <h2>Show me the iPad</h2>
+        <ol>
+          <li>Open the AirPlay receiver on this PC.</li>
+          <li>On the iPad, open Control Center, tap Screen Mirroring and pick this PC.</li>
+          <li>Press the button and choose the window with the iPad picture.</li>
+        </ol>
+        <div class="actions">
+          <button id="share" type="button" class="primary">Choose the iPad window</button>
+          <button id="camera" type="button">Use an HDMI capture stick</button>
+          <label class="file">Try a screenshot<input id="file" type="file" accept="image/*"></label>
+        </div>
+      </div>
+    </div>
+    <div class="bar-row">
+      <p id="status" class="status" role="status">Not connected</p>
+      <select id="devices" aria-label="Capture device" hidden></select>
+      <label class="tick"><input type="checkbox" id="point"> Point at the best move</label>
+      <label class="tick"><input type="checkbox" id="speak"> Say it out loud</label>
+      <button id="stop" type="button" hidden>Stop</button>
+    </div>
+    <div id="table" class="table-cards"></div>
+    <div id="ask" class="ask" hidden></div>
+  </section>
+
+  <section class="odds cockpit" id="odds" aria-label="Odds" aria-live="polite"></section>
+</main>
+
+<section class="rules" aria-labelledby="statsTitle">
+  <div class="stats-head">
+    <h2 id="statsTitle">Your hands so far</h2>
+    <a href="/analysis?source=live" class="link">Full analysis</a>
+    <label class="tick"><input type="checkbox" id="pictures"> Save table pictures for future readers</label>
+    <button id="csv" type="button">Download as spreadsheet</button>
+    <button id="forget" type="button" hidden></button>
+  </div>
+  <dl id="stats" class="stats"></dl>
+  <p id="deck" class="deck"></p>
+  <div class="scroll"><table id="rounds" class="rounds"></table></div>
+  <p id="where" class="note"></p>
+</section>
+
+<script src="engine.js"></script>
+<script src="reader.js"></script>
+<script src="tracker.js"></script>
+<script src="card-model.js"></script>
+<script src="odds.js"></script>
+<script src="autopilot.js"></script>
+<script src="shared.js"></script>
+<script src="cockpit.js"></script>
+<script src="live.js"></script>
+</body>
+</html>

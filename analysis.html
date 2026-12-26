@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src 'self'">
+<title>Blackjack analysis</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="live.css">
+<link rel="stylesheet" href="play.css">
+</head>
+<body class="wide">
+<header>
+  <h1>Analysis</h1>
+  <nav aria-label="Pages"><a href="/">Live reader</a><a href="/practice">Practice table</a><a href="/analysis" aria-current="page">Analysis</a><a href="/calculator">Rules and calculator</a></nav>
+</header>
+<form id="filters" class="controls">
+  <label>Period <select id="period"><option value="all">All time</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="session">Latest session</option></select></label>
+  <label>Hands from <select id="source"><option value="live">Blackjackist on the iPad</option><option value="practice">The practice table</option></select></label>
+  <label id="who-label">Played by <select id="who"><option value="all">Anyone</option><option value="auto">Autopilot</option><option value="me">Me</option></select></label>
+  <button id="csv" type="button">Download as spreadsheet</button>
+  <button id="clear" type="button">Clear practice hands</button>
+</form>
+<p id="status" class="status" role="status">Loading your hands</p>
+<div id="report" class="report"></div>
+
+<script src="engine.js"></script>
+<script src="tracker.js"></script>
+<script src="odds.js"></script>
+<script src="analysis.js"></script>
+<script src="shared.js"></script>
+<script src="charts.js"></script>
+<script src="report.js"></script>
+</body>
+</html>

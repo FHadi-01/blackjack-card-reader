@@ -31,9 +31,17 @@ The screen does not give a separate blackjack payout, a reshuffle policy, or the
 
 Source: https://www.kamagames.com/terms
 
-- Bots, macros and cheat tools are banned, and accounts can be closed without notice.
+- Section 7.2(g) says users must not "cheat or use, develop or distribute automation software programs bots, macro software programs". Section 9.2 lets KamaGames block or close accounts without warning. Read on 2026-12-25.
 - Manual trackers aren't mentioned, so they are not explicitly allowed either.
-- Our logger is therefore manual entry only. It never touches the game: no screen reading, no automation, no input to the game.
+- On 2026-12-25 the user said they had checked the rules, found no ban risk, and asked for the live reader. It only looks at a mirrored picture: no input to the game.
+- Later that day the user asked for base code that finds the best move and plays it. It plays the practice table. For the real game it only points at the button, for two reasons: iPad mirroring is one-way, so the PC cannot tap the iPad without extra hardware, and the terms name bots and macros.
+
+## Blackjackist table (from the user's screenshots, 2026-12-25)
+
+- The table says blackjack pays 3 to 2, and the dealer draws to 16 and stands on all 17s.
+- Doubling 2 + 6 and doubling after a split were both offered.
+- The discard tray was empty in the first hand and held cards later. The live reader uses an empty tray as the sign of a shuffle, and tests whether the deck really carries over.
+- The rules above this section came from Texas Poker's blackjack, a different game by the same company.
 
 ## Existing card logger
 
@@ -47,7 +55,6 @@ It tests:
 ## Still open
 
 - Does the deck carry over between hands?
-- What does a blackjack pay?
-- What are the dealer soft 17, double and split rules?
-
-No play results have been reported yet.
+- Should the autopilot ever press buttons in the real game? That needs hardware and puts the account at risk, so it is the user's decision.
+- Do split aces get only one card each?
+- What do these look like: a draw, a blackjack, an insurance offer, a dealer ace, and hands of five or more cards? The live reader has not been tested on them.
