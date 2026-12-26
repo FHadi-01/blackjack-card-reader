@@ -118,6 +118,11 @@ header nav a[aria-current] { color: var(--ivory); border-color: var(--brass); }
 .hud .say { transform: translate(-50%, -100%); padding: 4px 14px 5px; border-radius: 6px; background: var(--brass); color: var(--ink); font: 700 clamp(1rem, 3cqw, 1.7rem) Georgia, serif; white-space: nowrap; }
 .screen { container-type: inline-size; }
 
+/* ---------- pressing the iPad's buttons ---------- */
+.ipad { margin-top: 28px; } .ipad .sub { max-width: 78ch; }
+.screen canvas.aiming { cursor: crosshair; }
+.aim-help { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-radius: 6px; background: #081a29f2; border: 1px solid var(--brass); }
+
 /* ---------- analysis ---------- */
 .report { margin-top: 8px; }
 .part { margin-top: 40px; } .part > .sub { margin: 4px 0 14px; max-width: 70ch; } .part h2 { margin-bottom: 6px; }

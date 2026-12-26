@@ -46,6 +46,7 @@
     seen = seen.concat(T.allCards(rec));
     last = record; choosing = null; pics = {};
     if (still) return; // a single screenshot is only a try-out
+    ipad.finished(record);
     rounds.push(record);
     save('/api/rounds', record);
     drawStats();
@@ -89,6 +90,7 @@
     drawView();
     showStatus();
     guide();
+    ipad.step(Date.now());
     const facts = JSON.stringify([state && [state.split, state.doubled, state.up, state.dealerDone, state.faceDown, state.dealerTotal, state.tray < T.EMPTY_TRAY, state.legal, state.active,
       [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind])], last && last.id, mode]);
     if (facts !== shown) { shown = facts; render(); }
@@ -114,6 +116,7 @@
     return memo.get(key);
   }
   const pilot = window.Autopilot.createAutopilot({ advise: (v, i) => odds(v, i).a, settings: { think: 0, agree: 2, tries: 1, patience: Infinity } });
+  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView() }), advise: (v, i) => odds(v, i).a });
   let aim = '', needs = [];
 
   // The mirrored picture only goes one way, so the "player" here shows you the button.
@@ -188,6 +191,7 @@
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null; still = null; at = null; reading = null; state = null; trouble = ''; aim = '';
     $('hud').replaceChildren();
+    ipad.halt('The picture stopped.');
     video.srcObject = null;
     vctx.clearRect(0, 0, view.width, view.height);
     connected(false); showStatus(); render();

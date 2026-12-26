@@ -49,7 +49,7 @@
     function stop(reason) { on = false; phase = 'stopped'; why = reason; sent = null; plan = null; }
 
     function limit() {
-      if (set.maxRounds && tally.rounds >= set.maxRounds) return `Played ${set.maxRounds} hands, as you asked.`;
+      if (set.maxRounds && tally.rounds >= set.maxRounds) return `Played ${set.maxRounds} hand${set.maxRounds === 1 ? '' : 's'}, as you asked.`;
       if (set.stopLoss && tally.net <= -set.stopLoss) return `Down ${Math.abs(tally.net)} bets, your limit.`;
       if (set.stopWin && tally.net >= set.stopWin) return `Up ${tally.net} bets, your target.`;
       return '';

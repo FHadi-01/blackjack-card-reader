@@ -32,8 +32,9 @@
 
   async function api(path, body) {
     const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(`${path} answered ${r.status}`);
-    return r.json();
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(answer.error || `${path} answered ${r.status}`);
+    return answer;
   }
 
   const sign = (x, n = 3) => { const t = Math.abs(x).toFixed(n); return (Number(t) === 0 ? '' : x < 0 ? '−' : '+') + t; };

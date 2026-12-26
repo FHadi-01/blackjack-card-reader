@@ -2,12 +2,12 @@
 
 Tools that run on your own PC. Double-click `Start live reader.cmd` and use the links at the top of the page:
 
-- **Live reader:** watches a mirrored iPad playing Blackjackist, reads the cards, points at the best move and saves every hand.
+- **Live reader:** watches a mirrored iPad playing Blackjackist, reads the cards, points at the best move and saves every hand. It can also press the buttons for you.
 - **Practice table:** a blackjack table where the autopilot finds the best move and plays it by itself, or you play and it checks you.
 - **Analysis:** everything measured so far, next to what perfect play and ordinary luck would give.
 - **Calculator:** you enter the cards by hand. Double-click `index.html`. There is nothing to install, and it works offline.
 
-The autopilot plays the practice table only. In the real game it points and you press: nothing here connects to Blackjackist or taps anything in it.
+In the real game it points and you press, unless you start [pressing by itself](#let-it-press-the-buttons).
 
 ## Live reader
 
@@ -26,6 +26,30 @@ A tick beside a total means the cards agree with the total the game shows. If a 
 While the dealer's arm covers the face-up card, its value comes from the small total badge beside it.
 
 **Point at the best move** draws over the iPad picture: a glowing frame on the right button and a ring round your bet with your chances to win, draw and lose. **Say it out loud** speaks the move. It calls a move only when it knows your cards and the dealer's card, your total matches the game's, and it is your turn.
+
+### Let it press the buttons
+
+> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has been rehearsed on a pretend iPad only. Try it for a few hands and watch it.
+
+This PC becomes a Bluetooth mouse for the iPad. It needs no hardware or extra program, only Windows with Bluetooth on.
+
+1. Start the live reader and choose the iPad window, as above.
+2. Press **Connect the iPad**. On the iPad, open Settings, Bluetooth and tap the name of this PC. Accept the pairing question on both screens.
+3. Go back to the game and press **Set the aim**. The pointer visits four places on the iPad. Each time, click the same place in the picture. Then check that the pointer visits the four buttons and press **Yes, use this**. The aim is remembered; set it again after turning the iPad.
+4. Place your first bet by hand. The autopilot repeats that bet.
+5. Choose when it must stop, then press **Start pressing**.
+
+It presses only while the picture proves all of this:
+
+- Both other seats are free and no tournament is showing. A tournament counts those hands against other people.
+- Your cards, the dealer's card and your total are certain.
+- The words on the buttons are the expected ones, and the button is lit.
+
+It always has a limit on hands and on losses. If the game asks something it does not know, such as insurance, it waits for you.
+
+**To stop it:** press Esc or **Stop**. Esc works only while this page is the window in front. Turning off Bluetooth on the iPad, or closing the black window, also stops it.
+
+**If the pointer does not move or the iPad does not connect again:** in the iPad's Bluetooth settings, forget this PC, then pair again.
 
 ### What it saves
 
@@ -60,7 +84,7 @@ It takes hundreds of thousands of hands before the small house edge shows throug
 
 ## For developers: connecting the autopilot to something else
 
-`autopilot.js` decides and never touches a screen. Give it what is known (`view`) and it returns an `action` for a player to carry out. A player is any object with `act(action)`; the comment at the top of the file lists the fields. `practice.js` has a player that presses the practice table's buttons, and `live.js` has one that points.
+`autopilot.js` decides and never touches a screen. Give it what is known (`view`) and it returns an `action` for a player to carry out. A player is any object with `act(action)`; the comment at the top of the file lists the fields. `practice.js` has a player that presses the practice table's buttons, and `live.js` has one that points. `presser.js` adds the safety rules for the real game, and `ipad-mouse.ps1` is the Bluetooth mouse.
 
 ## Using the calculator
 
@@ -88,9 +112,9 @@ These need [Node.js](https://nodejs.org) 22.13 or newer. Run `npm install` once 
 
 | Command | What it checks |
 |---|---|
-| `npm test` | The odds engine, the card reader against 13 real screenshots, the practice table, the autopilot, the analysis and the local server |
+| `npm test` | The odds engine, the card reader against real screenshots, the practice table, the autopilot and its safety rules, the analysis and the local server |
 | `npm run simulate` | The odds against random play; rewrites `TEST_RESULTS.md` |
-| `npm run test:page` | Every page in Microsoft Edge, including the autopilot at work and whole hands through real screen capture |
+| `npm run test:page` | Every page in Microsoft Edge, including the autopilot at work, whole hands through real screen capture, and pressing on a pretend iPad |
 | `npm run lint` | Common coding mistakes |
 
 GitHub runs all of these on every push and pull request, with a smaller simulation.

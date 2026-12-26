@@ -3,7 +3,8 @@ const { test, expect, chromium } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const site = require('./site.js')(test, expect);
-const SCREENS = path.join(__dirname, 'screens');
+const pretend = require('./pretend.js');
+const { SCREENS } = pretend;
 
 test('reads a screenshot and gives advice', async ({ page }) => {
   site.watch(page);
@@ -62,10 +63,9 @@ test('fits a narrow window', async ({ page }) => {
   expect(await site.sideways(page)).toBeLessThanOrEqual(0);
 });
 
-// Another tab plays the part of the iPad, and is captured with real screen sharing.
 test('follows whole hands through live screen capture and saves them', async () => {
   test.setTimeout(90000);
-  const browser = await chromium.launch({ channel: process.env.CI ? 'chromium' : 'msedge', args: ['--auto-select-tab-capture-source-by-title=Pretend iPad'] });
+  const browser = await pretend.open(chromium);
   try {
     const context = await browser.newContext({ viewport: { width: 1200, height: 820 } });
     const ipad = await context.newPage();
@@ -79,25 +79,13 @@ test('follows whole hands through live screen capture and saves them', async () 
       c.width = img.naturalWidth; c.height = img.naturalHeight;
       x.drawImage(img, 0, 0); x.fillStyle = 'rgb(25,118,170)'; x.fillRect(c.width * 0.4, c.height * 0.285, c.width * 0.26, c.height * 0.275);
       img.src = c.toDataURL(); await img.decode();
-    }, [`data:image/png;base64,${fs.readFileSync(path.join(SCREENS, `${n}.png`)).toString('base64')}`, hideCards]);
+    }, [pretend.picture(n), hideCards]);
     await show('14', true);
 
     const page = await context.newPage();
     site.watch(page);
     await page.goto(site.url);
-    // On a busy computer the browser's automatic picker can miss the other tab. The page must say so, and trying again must work.
-    const status = page.locator('#status');
-    for (let i = 0; i < 5; i++) {
-      await page.getByRole('button', { name: 'Choose the iPad window' }).click();
-      // A real window always moves; this tab must be nudged or it may never send its first picture.
-      await expect(async () => {
-        await ipad.evaluate(() => { document.body.style.background = document.body.style.background === 'rgb(17, 17, 17)' ? '#121212' : '#111111'; });
-        expect(await status.textContent()).toMatch(/^(I can see the table|No picture was chosen)/);
-      }).toPass({ timeout: 15000 });
-      if (/^I can see/.test(await status.textContent())) break;
-      console.log('picker missed the tab, trying again');
-    }
-    await expect(status).toHaveText('I can see the table. Waiting for a hand.');
+    await pretend.choose(expect, page, ipad);
 
     await show('14');
     await expect(page.locator('.call')).toHaveText('Hit');

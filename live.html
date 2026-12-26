@@ -28,6 +28,7 @@
     <div class="screen">
       <canvas id="view" width="1280" height="800"></canvas>
       <div id="hud" class="hud" aria-hidden="true"></div>
+      <div id="aim-help" class="aim-help" role="status" hidden></div>
       <div id="setup" class="setup">
         <h2>Show me the iPad</h2>
         <ol>
@@ -56,6 +57,20 @@
   <section class="odds cockpit" id="odds" aria-label="Odds" aria-live="polite"></section>
 </main>
 
+<section class="rules ipad" aria-labelledby="ipadTitle">
+  <h2 id="ipadTitle">Let the autopilot press the buttons</h2>
+  <p class="sub">This PC becomes a Bluetooth mouse for the iPad. It presses only at a table where you are alone and no tournament is running. KamaGames’ terms ban bots, so your account is at risk while you use it.</p>
+  <div class="controls">
+    <button id="ipad-link" type="button">Connect the iPad</button>
+    <button id="ipad-aim" type="button" disabled>Set the aim</button>
+    <label>Stop after <select id="ipad-hands"><option>10</option><option selected>25</option><option>50</option><option>100</option><option>200</option></select> hands</label>
+    <label>or down <select id="ipad-loss"><option>5</option><option selected>10</option><option>25</option><option>50</option></select> bets</label>
+    <button id="ipad-go" type="button" class="primary" disabled>Start pressing</button>
+  </div>
+  <p id="ipad-status" class="status" role="status"></p>
+  <div id="ipad-checks"></div>
+</section>
+
 <section class="rules" aria-labelledby="statsTitle">
   <div class="stats-head">
     <h2 id="statsTitle">Your hands so far</h2>
@@ -78,6 +93,8 @@
 <script src="autopilot.js"></script>
 <script src="shared.js"></script>
 <script src="cockpit.js"></script>
+<script src="presser.js"></script>
+<script src="ipad.js"></script>
 <script src="live.js"></script>
 </body>
 </html>

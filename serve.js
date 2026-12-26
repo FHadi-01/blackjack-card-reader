@@ -6,20 +6,21 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const createMouse = require('./mouse.js');
 
 const FILES = {
   '/': 'live.html', '/live.html': 'live.html', '/live.js': 'live.js', '/live.css': 'live.css', '/tick.js': 'tick.js',
   '/reader.js': 'reader.js', '/tracker.js': 'tracker.js', '/card-model.js': 'card-model.js', '/engine.js': 'engine.js',
   '/practice': 'practice.html', '/practice.js': 'practice.js', '/analysis': 'analysis.html', '/report.js': 'report.js', '/play.css': 'play.css',
   '/shared.js': 'shared.js', '/cockpit.js': 'cockpit.js', '/stage.js': 'stage.js', '/charts.js': 'charts.js', '/odds.js': 'odds.js', '/table.js': 'table.js',
-  '/autopilot.js': 'autopilot.js', '/analysis.js': 'analysis.js', '/odds-worker.js': 'odds-worker.js',
+  '/presser.js': 'presser.js', '/ipad.js': 'ipad.js', '/autopilot.js': 'autopilot.js', '/analysis.js': 'analysis.js', '/odds-worker.js': 'odds-worker.js',
   '/calculator': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css',
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const LIMIT = 8e6;
 const NAME = /^[0-9TZ-]{10,40}-(play|end)$/;
 
-function createServer(dataDir) {
+function createServer(dataDir, mouse = createMouse()) {
   const at = (...p) => path.join(dataDir, ...p);
   const lines = (file) => {
     let text = '';
@@ -37,12 +38,21 @@ function createServer(dataDir) {
     '/api/rounds': () => lines('rounds.jsonl'),
     '/api/practice': () => lines('practice.jsonl'),
     '/api/samples': () => lines('samples.jsonl'),
+    '/api/ipad': () => mouse.state(),
     '/api/where': () => ({ folder: path.resolve(dataDir) }),
   };
   const POST = {
     '/api/rounds': (o) => { if (!isRound(o)) return false; append('rounds.jsonl', o); },
     '/api/practice': (o) => { if (!Array.isArray(o) || !o.length || !o.every(isRound)) return false; append('practice.jsonl', ...o); },
     '/api/clear-practice': () => setAside('practice'),
+    // The Bluetooth mouse: start, stop, or go to a place on the iPad and maybe press there.
+    '/api/ipad': (o) => {
+      if (!isObject(o)) return false;
+      if (o.do === 'start' || o.do === 'stop') return mouse[o.do]();
+      const inside = (n) => typeof n === 'number' && n >= 0 && n <= 1;
+      if (!['point', 'press'].includes(o.do) || !inside(o.x) || !inside(o.y)) return false;
+      return mouse.send(o.do, o.x, o.y);
+    },
     '/api/samples': (o) => { if (!Array.isArray(o) || !o.every((s) => isObject(s) && typeof s.px === 'string')) return false; append('samples.jsonl', ...o); },
     '/api/forget': () => setAside('samples'), // what the player taught it
     '/api/picture': (o) => {
@@ -53,7 +63,7 @@ function createServer(dataDir) {
     },
   };
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     const send = (code, body, type = 'application/json') => {
       res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });
       res.end(body);
@@ -62,9 +72,9 @@ function createServer(dataDir) {
     // Other websites open in the browser must not be able to read or add to the data.
     if (!own.includes(req.headers.host) || (req.headers.origin && !own.some((h) => req.headers.origin === `http://${h}`))) return send(403, '{}');
     const url = req.url.split('?')[0];
-    const run = (fn, arg) => {
+    const run = async (fn, arg) => {
       try {
-        const r = fn(arg);
+        const r = await fn(arg);
         return r === false ? send(400, '{"error":"bad data"}') : send(200, JSON.stringify(r === undefined ? { ok: true } : r));
       } catch (e) { console.error(e.message); return send(500, JSON.stringify({ error: e.message })); }
     };
@@ -85,6 +95,8 @@ function createServer(dataDir) {
       run(POST[url], o);
     });
   });
+  server.on('close', () => mouse.stop());
+  return server;
 }
 module.exports = { createServer };
 

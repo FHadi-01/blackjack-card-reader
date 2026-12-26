@@ -50,3 +50,28 @@ test('the local server saves data and refuses other websites', async (t) => {
   assert.equal((await fetch(`${url}/data/rounds.jsonl`)).status, 404);
   assert.equal((await fetch(`${url}/../serve.js`)).status, 404);
 });
+
+test('the server passes only sound commands to the iPad, and only from its own pages', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-')), log = [];
+  let now = { state: 'off', text: '' };
+  const mouse = {
+    state: () => now, start: () => { log.push('start'); return (now = { state: 'connected', text: '' }); }, stop: () => { log.push('stop'); return (now = { state: 'off', text: '' }); },
+    send: async (what, x, y) => { if (now.state !== 'connected') throw new Error('The iPad is not connected.'); log.push([what, x, y]); },
+  };
+  const server = createServer(dir, mouse);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const url = `http://127.0.0.1:${server.address().port}/api/ipad`;
+  const post = (body, headers = {}) => fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } });
+
+  const early = await post({ do: 'press', x: 0.5, y: 0.5 });
+  assert.deepEqual([early.status, (await early.json()).error], [500, 'The iPad is not connected.']);
+  assert.equal((await (await post({ do: 'start' })).json()).state, 'connected');
+  assert.equal((await (await fetch(url)).json()).state, 'connected');
+  assert.equal((await post({ do: 'press', x: 0, y: 1 })).status, 200);
+  for (const bad of [{ do: 'press', x: 1.01, y: 0.5 }, { do: 'press', x: -0.1, y: 0.5 }, { do: 'press', x: '0.5', y: 0.5 }, { do: 'press', x: 0.5 }, { do: 'press', x: null, y: 0 }, { do: 'send', x: 0, y: 0 }, { do: 'state' }, [], 'press', null]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await post({ do: 'press', x: 0, y: 0 }, { Origin: 'https://example.com' })).status, 403);
+  assert.deepEqual(log, ['start', ['press', 0, 1]]);
+  await new Promise((r) => { server.close(r); server.closeAllConnections(); });
+  assert.deepEqual(log.at(-1), 'stop'); // closing the reader lets go of the iPad
+});

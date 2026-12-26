@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { createServer } = require('../serve.js');
 
-module.exports = function site(test, expect) {
+module.exports = function site(test, expect, mouse = () => undefined) {
   let server, dir, problems;
   const it = {
     url: '',
@@ -19,7 +19,7 @@ module.exports = function site(test, expect) {
   };
   test.beforeEach(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
-    server = createServer(dir);
+    server = createServer(dir, mouse());
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     it.url = `http://127.0.0.1:${server.address().port}/`;
     problems = [];
