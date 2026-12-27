@@ -19,13 +19,24 @@ It needs [Node.js](https://nodejs.org) and a way to show the iPad on this PC:
 1. Double-click `Start live reader.cmd` and leave its black window open.
 2. On the iPad, open Control Center, tap Screen Mirroring and pick this PC.
 3. Press **Choose the iPad window** and pick the window with the iPad picture. For a capture stick, press **Use an HDMI capture stick**.
-4. Play. Keep the iPad window open and not minimized, with the blue table at least 420 pixels wide, better 600.
+4. In the game, leave **ZOOM** at the bottom left unticked. Zoom moves everything, so the reader cannot find the cards; the page tells you when it is on.
+5. Play. Keep the iPad window open and not minimized, with the blue table at least 420 pixels wide, better 600.
 
-A tick beside a total means the cards agree with the total the game shows. If a card cannot be read, the page asks you once and remembers the answer. Tap any card to correct it.
+A tick beside a total means the cards agree with the total the game shows. If one card cannot be read, it is worked out from that total. If that is not possible, the page asks you once and remembers the answer. Tap any card to correct it.
 
 While the dealer's arm covers the face-up card, its value comes from the small total badge beside it.
 
 **Point at the best move** draws over the iPad picture: a glowing frame on the right button and a ring round your bet with your chances to win, draw and lose. **Say it out loud** speaks the move. It calls a move only when it knows your cards and the dealer's card, your total matches the game's, and it is your turn. When the game offers insurance, it points at **No** or **Yes** and shows the numbers behind that.
+
+### Card count
+
+Counting starts at 0 with every new session, which is each time you open the page. **Cards played** shows how many of the 312 cards are gone and how many of each card are left. It starts again by itself when the discard tray is seen empty, or when you press **Start counting again**, for example at a new table. Cards dealt before you opened the page are not included.
+
+The count only helps if used cards really stay out of the deck. The page starts with **Deck carries over**, because the discard pile suggests it, and tests that while you play.
+
+### Profit and loss
+
+The page reads the number of chips under your picture. From that it knows your bet and what each round won or lost, including doubles, splits and insurance. **Profit and loss** shows this session, all sessions, and every round. Rounds where the number could not be read are counted in bets and listed as such.
 
 ### Let it press the buttons
 
@@ -57,7 +68,7 @@ Everything stays in the `data` folder on this PC, which is never added to Git:
 
 | File | What it holds |
 |---|---|
-| `rounds.jsonl` | One line per round: cards with suits, totals, result, your moves, the best moves and what each other move cost |
+| `rounds.jsonl` | One line per round: cards with suits, totals, result, your moves, the best moves, what each other move cost, and your bet, profit and chips. If a round is in there twice, the last line counts |
 | `pictures/` | Two pictures per round, of the table only, named after the round's `id` in `rounds.jsonl`. About 0.1 MB each; can be switched off |
 | `samples.jsonl` | Cards you named for it |
 | `practice.jsonl` | One line per hand from the practice table. Clearing it on the analysis page renames the old file and keeps it |
@@ -68,7 +79,7 @@ Everything stays in the `data` folder on this PC, which is never added to Git:
 
 - Made for the blue table with you alone in the middle seat. Other players' cards are not read.
 - The chips on split hands are not read, so a double after a split is logged as a hit marked `unsure`, and its result counts as one bet.
-- A round where insurance was offered is marked `insurance: true`. Whether you took it is not read, so its cost or gain is missing from your result.
+- A round where insurance was offered is marked `insurance: true`. Its cost or gain is in the profit in chips, but not in the result in bets.
 - Six or more cards in one hand, and split aces, have not been tried on real screenshots.
 
 ## Practice table and autopilot

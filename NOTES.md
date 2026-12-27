@@ -43,7 +43,7 @@ Source: https://www.kamagames.com/terms
 The user knew about the terms and the risk to the account, and chose to have the autopilot press the buttons on the iPad.
 
 - Limits kept on purpose: only a table where both other seats are free, never while a tournament shows, always a limit on hands (200 at most) and losses (50 bets at most), and a stop key. Nothing hides the autopilot from the game.
-- **The tournament panel:** every screenshot shows a Star Tournament panel with hundreds of players and chip prizes, even at the private table. Those hands count against other people, so it refuses to press while the panel shows. On 2026-12-26 the user said the panel cannot be turned off. So at that table the autopilot only points and speaks.
+- **The tournament panel:** every screenshot shows a Star Tournament panel with hundreds of players and chip prizes, even at the private table. Those hands count against other people, so it refuses to press while the panel shows. On 2026-12-26 the user said the panel cannot be turned off, and later that they are not a participant because the table is private. The screenshots show otherwise: the panel lists the user with a rank and a star count, and both improve as hands are won (one star for every 1,000 chips won). Players are entered automatically, and private tables count. So at that table the autopilot only points and speaks.
 - **How it presses:** Windows can act as a Bluetooth mouse by itself (HID over GATT, `ipad-mouse.ps1`), without hardware, a driver or admin rights. An earlier note said this needed hardware; that was wrong. The pointer is sent to absolute places. The [phoneuse](https://github.com/lxe/phoneuse) project (MIT licence) measured on iPhones that these land exactly.
 - **The buttons:** Stand, Hit, Split and Double share their places with Clear, Repeat, Double and Deal. The reader checks the words before every press.
 - The pointer rests on empty carpet above the buttons, because a pointer on a button hides its word.
@@ -68,6 +68,13 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **Splits:** the right hand is played first. A hand that goes bust is cleared away while the other plays on. A jack and a 10 can be split.
 - **The deck probably carries over:** the discard tray was empty in one picture, and the pile then only grew through all later ones, over about 12 minutes. That shows no shuffle in between, but it is only the drawing on screen. The deck test in the live reader checks the cards themselves.
 - **Window size:** tested on copies from 520 to 1600 pixels wide with samples that left the tested picture out. From 800 up, 98 of 101 cards were read, 3 were unsure and none were wrong. At 650 (table 440 wide) 86 were read, 15 were unsure or missed and none were wrong. At 520 one card was wrong, so the page now warns below a table width of 420.
+
+## First evening on the real iPad (2026-12-26)
+
+- Mirroring works with uxplay-windows. The first hands were read right.
+- **Zoom:** the game has a ZOOM tick box. It makes the table about 1.8 times larger, wider than the screen, so nothing is where the reader looks. The page now notices the missing wooden rail and asks to turn it off. Reading the zoomed table would need a few full screenshots of it.
+- **Two extra "?" cards** after the dealer's four: the dealer's pale sleeve was read as a second row. A second row hides the suits of the first, so it only counts when those are hidden.
+- **Chips:** the number under the player's picture gives the bet and the profit of each round. It was read right in all 19 screenshots, at window sizes from 650 to 1300 pixels.
 
 ## Existing card logger
 
