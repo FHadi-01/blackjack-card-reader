@@ -47,7 +47,7 @@
 
     const newRound = (time) => ({
       start: time, end: time, split: false, doubled: 0, slots: {}, sizes: {}, up: createVote(), tray: [],
-      kinds: {}, badges: {}, dealerTotal: createVote(), fixed: {}, faceDown: false, dealerDone: false,
+      kinds: {}, badges: {}, dealerTotal: createVote(), fixed: {}, faceDown: false, dealerDone: false, turned: 0, backs: 0,
       legal: null, offered: '', pointer: null, asked: 0, asking: false,
     });
     const slot = (key) => round.slots[key] || (round.slots[key] = { ranks: createVote(), suits: createVote(), unclear: 0, last: null });
@@ -143,6 +143,14 @@
       if (s && s.hands.some((h) => h.cards.length >= 2)) onFinish(s);
     }
 
+    // The dealer's second card is still face down, so whatever looked like more cards was the arm.
+    function onlyOneUp() {
+      for (const key in round.slots) if (/^D-[1-9]/.test(key)) delete round.slots[key];
+      const one = (round.sizes.D || {})[1];
+      round.sizes.D = one ? { 1: one } : {};
+      round.dealerTotal = createVote(); round.dealerDone = false; round.turned = 0;
+    }
+
     // What the dealer's badge says while one card is face down: the value of the other.
     function upFromBadge(b) {
       if (!b || !b.text) return null;
@@ -231,17 +239,26 @@
       const d = r.dealer.cards;
       if (d.length) {
         const down = d.some((c) => c.state === 'back');
-        if (down) {
-          round.faceDown = true;
-          const v = upFromBadge(r.dealer.badge);
+        const ended = state().hands.every((h) => h.kind);
+        // Until every hand has a result, lit Stand and Hit buttons prove that it is your turn. The dealer's
+        // arm can hide the card that is face down.
+        const lit = (b) => !!b && (b.stand || b.hit), mine = !ended && r.stage === 'play' && lit(r.buttons) && lit(round.legal);
+        round.backs = down ? round.backs + 1 : 0;
+        if (down || (mine && round.faceDown)) {
+          // After the result the cards can be turned over while they are cleared away.
+          if (mine || !round.dealerDone || (round.backs >= AGREE && !ended && !round.dealerTotal.top())) onlyOneUp();
+          if (down) round.faceDown = true;
+          const v = down && upFromBadge(r.dealer.badge);
           if (v) round.up.add(v);
           size('D', 1);
           note('D-0', d[0]);
         } else {
           size('D', d.length);
           d.forEach((c, i) => note(`D-${i}`, c));
-          if (d.length > 1 && round.faceDown) round.dealerDone = true;
           const t = badgeTotal(r.dealer.badge);
+          // Turned over means that a second card or a final total can be read, in several pictures. A
+          // covered place says nothing: that is the arm.
+          if (d.length > 1 && round.faceDown && (t >= 17 || d.slice(1).some((c) => c.state === 'read')) && ++round.turned >= AGREE) round.dealerDone = true;
           // The result banner can hide half of the badge, so only believable totals count.
           if (d.length > 1 && t >= 17) round.dealerTotal.add(t);
         }

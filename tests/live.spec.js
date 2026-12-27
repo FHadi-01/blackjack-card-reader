@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const site = require('./site.js')(test, expect);
 const pretend = require('./pretend.js');
+const R = require('../reader.js');
+const readPng = require('../tools/png.js');
 const { SCREENS } = pretend;
 
 test('reads a screenshot and gives advice', async ({ page }) => {
@@ -311,6 +313,42 @@ test('follows whole hands through live screen capture and saves them', async () 
     await page.reload();
     await expect(page.locator('#rounds tbody tr')).toHaveCount(2);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+  } finally { await browser.close(); }
+});
+
+for (const [what, height] of [['', 960], [', also when the buttons are cut off', 820]]) test(`the dealer’s arm over the face-down card does not end your turn${what}`, async () => {
+  test.setTimeout(60000);
+  const browser = await pretend.open(chromium);
+  try {
+    const context = await browser.newContext({ viewport: { width: 1200, height } }), ipad = await context.newPage();
+    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><img style="width:1150px;margin:40px 20px"><b style="position:absolute;left:0;top:0;color:#444"></b></body>');
+    await ipad.evaluate(() => { let n = 0; setInterval(() => { document.querySelector('b').textContent = ++n % 10; }, 250); });
+    // Screenshot 14 has the dealer's card under the arm. 15 is the same deal with that card, a queen, in clear view.
+    const [at, open] = ['14', '15'].map((n) => R.locate(readPng(path.join(SCREENS, `${n}.png`))));
+    const show = (what) => ipad.evaluate(async ([a, b, at, open, hide]) => {
+      const load = async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; };
+      const pic = document.querySelector('img'), one = await load(a), c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = one.naturalWidth; c.height = one.naturalHeight; x.drawImage(one, 0, 0);
+      const spot = (t, l, r, top, end) => [t.x + l * t.k, t.y + top * t.k, (r - l) * t.k, (end - top) * t.k];
+      const paint = (colour, ...p) => { x.fillStyle = colour; x.fillRect(...spot(at, ...p)); };
+      if (hide === 'cards') paint('rgb(25,118,170)', 380, 640, 316, 545);
+      if (hide === 'arm') { x.drawImage(await load(b), ...spot(open, 436, 464, 318, 380), ...spot(at, 436, 464, 318, 380)); paint('rgb(204,210,216)', 462, 530, 318, 380); }
+      pic.src = c.toDataURL(); await pic.decode();
+    }, [pretend.picture('14'), pretend.picture('15'), at, open, what]);
+    await show('cards');
+    const page = await context.newPage(), call = page.locator('#odds .call');
+    site.watch(page);
+    await page.goto(site.url);
+    await pretend.choose(expect, page, ipad);
+    await show('nothing');
+    await expect(call).toHaveText('Hit');
+    await show('arm');
+    await page.waitForTimeout(1500);
+    await expect(call).toHaveText('Hit');
+    await show('nothing');
+    await page.waitForTimeout(1000);
+    await expect(call).toHaveText('Hit');
+    await expect.poll(() => logged().filter((e) => e.type === 'turn').map((e) => e.yours)).toEqual(what ? [] : [true]);
   } finally { await browser.close(); }
 });
 

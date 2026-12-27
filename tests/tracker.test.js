@@ -332,6 +332,50 @@ test('sorts chips by session, day, starting hand and dealer card', () => {
   assert.deepEqual(by.ups.filter((g) => g.n).map((g) => [g.key, g.n, g.profit]), [['6', 2, 0], ['10', 2, 500]]);
 });
 
+// ---------- whose turn it is ----------
+
+const LIT = { buttons: { stand: true, hit: true, split: false, double: true } }, DARK = { buttons: { stand: false, hit: false, split: false, double: false } };
+// Steps of [picture, how many, buttons]. Gives [your turn, dealer's turn, dealer's cards] after each step.
+function turns(...steps) {
+  const done = [], t = T.createTracker({ badgeTotal: R.badgeTotal, finish: (s) => done.push(T.settle(s)) }), seen = [];
+  let time = 0;
+  for (const [r, times, more] of steps) {
+    for (let i = 0; i < times; i++) t.push(r ? { ...picture(r), ...more } : { hands: [], dealer: { cards: [] }, stage: 'bet' }, (time += 160));
+    const s = t.state();
+    seen.push(s && [s.turn, s.dealerDone, ranks(s.dealer).join(' ')]);
+  }
+  return { seen, done };
+}
+
+test('the dealer’s arm over the face-down card does not end your turn', () => {
+  const deal = { mine: '3s 10s', total: 13, dealer: '?', dealerTotal: 10, down: true };
+  for (const arm of ['Ks ?', '? 5d', 'Ks !']) {
+    const hidden = { ...deal, dealer: arm, down: false };
+    // While the cards are dealt, for one picture or for a while. Then the buttons light up.
+    for (const n of [1, 2, 12]) assert.deepEqual(turns([deal, 3, DARK], [hidden, n, DARK], [deal, 3, LIT]).seen.at(-1).slice(0, 2), [true, false], `${arm} in ${n} pictures`);
+    // The arm stays there while you choose.
+    const { seen } = turns([deal, 3, DARK], [hidden, 3, DARK], [hidden, 12, LIT]);
+    assert.deepEqual(seen.at(-1).slice(0, 2), [true, false]);
+    assert.ok(!seen.at(-1)[2].includes(' '), 'no second card for the dealer');
+    // The buttons are cut off the picture. Only a second card that can be read may look like the dealer's turn, until the arm is gone.
+    if (!arm.includes('5d')) assert.equal(turns([deal, 3], [hidden, 12]).seen.at(-1)[1], false);
+    assert.equal(turns([deal, 3], [hidden, 1], [deal, 1]).seen.at(-1)[1], false);
+    assert.equal(turns([deal, 3], [hidden, 6], [deal, 4]).seen.at(-1)[1], false);
+  }
+});
+
+test('the dealer’s turn still starts when the card is turned over', () => {
+  const deal = { mine: '3s 10s', total: 13, dealer: 'Ks', dealerTotal: 10, down: true }, open = { ...deal, dealer: 'Ks 7d', dealerTotal: 17, down: false };
+  const { seen, done } = turns([deal, 5, LIT], [open, 3, DARK], [{ ...open, kind: 'lost' }, 4, DARK], [{ ...deal, kind: 'lost' }, 4, DARK], [null, 8]);
+  assert.deepEqual(seen.slice(0, 3), [[true, false, 'K'], [false, true, 'K 7'], [false, true, 'K 7']]);
+  // Cards that are turned over while they are cleared away do not undo it.
+  assert.deepEqual([seen[3], done[0].dealer, done[0].hands[0].net, done[0].complete], [[false, true, 'K 7'], { cards: ['Ks', '7d'], total: 17 }, -1, true]);
+  // A result counts for more than buttons that still look lit.
+  assert.deepEqual(turns([deal, 5, LIT], [{ ...open, kind: 'lost' }, 6, LIT]).seen.at(-1), [false, true, 'K 7']);
+  // The buttons for the next bet are not your turn, also when their words cannot be read.
+  assert.deepEqual(turns([deal, 5, LIT], [open, 4, DARK], [open, 5, { ...LIT, stage: null }]).seen.at(-1), [false, true, 'K 7']);
+});
+
 // ---------- the log ----------
 
 test('the journal tells each new fact once', () => {
@@ -354,8 +398,8 @@ test('the journal tells each new fact once', () => {
   assert.deepEqual(of('badge'), [{ shows: 'won' }]);
   const moves = of('move');
   assert.deepEqual(moves.map((m) => [m.cards, m.up, m.move, m.best, m.right]), [['8 3', '4', 'hit', 'double', false], ['8 3 5', '4', 'stand', 'stand', true]]);
-  // From the second lit picture until the buttons went out, or until the dealer's next card came.
-  assert.deepEqual(moves.map((m) => m.took), [2000, 800]);
+  // From the second lit picture until the second dark one.
+  assert.deepEqual(moves.map((m) => m.took), [2000, 1000]);
 });
 
 test('the journal marks cards you named, and a shuffle', () => {
