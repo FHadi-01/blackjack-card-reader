@@ -403,7 +403,7 @@
   // ---------- the player's chips ----------
 
   // The number under the player's picture. It is centred, with a chip sign in front that is not part of it.
-  const PURSE = { x: 390, y: 880, w: 220, h: 27, middle: 1000, sign: 18, digit: 11.5 };
+  const PURSE = { x: 390, y: 880, w: 220, h: 27, middle: 1000, sign: 18, digit: 11.5, least: 0.52 }; // least: below this size digits look alike
   function readBalance(v, model) {
     const { x: X, y: Y, w: W, h: H } = PURSE, g = v.grid(X, Y, W, H, 1), lows = new Float32Array(W * H);
     for (let i = 0; i < lows.length; i++) lows[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
@@ -429,6 +429,7 @@
     if (!parts.length) return null;
     const right = Math.max(...parts.map((p) => p.xb)), first = PURSE.middle - 2 * X - right + PURSE.sign;
     parts = parts.filter((p) => (p.xa + p.xb) / 2 > first).sort((a, b) => a.xa - b.xa);
+    if (!parts.length || parts[0].xa - first > 13) return null; // the first digit is missing
     let text = '', score = 1, end = null;
     const cells = [];
     for (const p of parts) {
@@ -567,13 +568,14 @@
       for (let y = -5; y <= 5; y += 2) for (let x = -7; x <= 7; x += 2) { const p = v.pixel(539 + x, 556 + y); if (isFelt(p[0], p[1], p[2])) felt++; else if (isSkin(p[0], p[1], p[2])) skin++; }
       out.doubled = felt < 12 && skin < 12;
     }
-    // Discard tray: empty (yellow) right after a shuffle, card backs in it afterwards.
-    let backs = 0, seen = 0;
-    for (let y = 212; y <= 248; y += 3) for (let x = 155; x <= 192; x += 3) { const p = v.pixel(x, y); seen++; if (isBack(p[0], p[1], p[2])) backs++; }
-    out.tray = backs / seen;
+    // Discard tray: empty (yellow) right after a shuffle, a card back on top afterwards. The top card
+    // moves up as the pile grows, so look for it higher up too.
+    const backs = [];
+    for (let y = 152; y <= 248; y += 3) { let n = 0; for (let x = 155; x <= 192; x += 3) { const p = v.pixel(x, y); if (isBack(p[0], p[1], p[2])) n++; } backs.push(n / 13); }
+    out.tray = Math.max(...backs.slice(12).map((_, i) => backs.slice(i, i + 13).reduce((m, n) => m + n, 0) / 13));
     out.alone = SEATS.every(([x, y]) => seatFree(v, x, y));
     out.contest = readContest(img, at, v);
-    out.balance = readBalance(v, model);
+    out.balance = at.k < PURSE.least ? null : readBalance(v, model);
     return out;
   }
 

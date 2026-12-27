@@ -67,6 +67,26 @@ test('reads the chips under your picture', () => {
   assert.equal(R.balanceValue(look('28').balance), null); // blacked out in the test pictures
 });
 
+test('gives no chips when the first digit cannot be found', () => {
+  const { text, view } = balances('balances').find((b) => b.text.length >= 5);
+  // Paint over the first digit, as when it runs into the chip sign in front of it.
+  const cells = R.readBalance(view, MODEL).cells.length, first = 500 + 9 - (cells * 12.5) / 2 - 1, under = view.pixel(first - 26, 884).slice();
+  const hidden = { ...view, grid(x, y, w, h, unit) { const g = view.grid(x, y, w, h, unit); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (Math.abs(x + i * unit - first - 6) < 6) g.set(under, (j * w + i) * 3); return g; } };
+  assert.equal(R.balanceValue(R.readBalance(view, MODEL)), Number(text));
+  assert.equal(R.balanceValue(R.readBalance(hidden, MODEL)), null);
+});
+
+test('a tall discard pile is not an empty tray', () => {
+  assert.ok(look('14').tray < T.EMPTY_TRAY && look('bet').tray < T.EMPTY_TRAY);
+  // The real pile of screenshot 46, made taller: its top moves up and its side is stretched below it.
+  const base = shot('46'), at = R.locate(base), X = (u) => Math.round(at.x + u * at.k), Y = (u) => Math.round(at.y + u * at.k);
+  for (const up of [0, 12, 20, 28]) {
+    const img = { ...base, data: Uint8ClampedArray.from(base.data) }, d = Math.round(up * at.k), edge = Y(243);
+    for (let y = Y(180) - d; y < edge; y++) img.data.set(base.data.subarray((Math.min(edge - 1, y + d) * base.width + X(130)) * 4, (Math.min(edge - 1, y + d) * base.width + X(222)) * 4), (y * base.width + X(130)) * 4);
+    assert.ok(R.read(img, at, MODEL).tray > 0.8, `pile ${up} units taller`);
+  }
+});
+
 test('is never confidently wrong about a screenshot it has not seen before', () => {
   let right = 0, unsure = 0;
   for (const n in LABELS) {
