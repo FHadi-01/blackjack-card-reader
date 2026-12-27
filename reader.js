@@ -479,19 +479,21 @@
     for (let i = 0; i < ink.length; i++) if (ink[i] > base + (white - base) * 0.5) { const c = i % w, q = (i / w) | 0; l = Math.min(l, c); r = Math.max(r, c); t = Math.min(t, q); b = Math.max(b, q); }
     return { white, x: x0 + ((l + r + 1) / 2) * unit, y: y0 + ((t + b + 1) / 2) * unit };
   }
-  function wordPatch(v, text, spare = 0) {
-    const w = WORD.w + 2 * spare, h = WORD.h + 2 * spare, g = v.grid(text.x - (w * WORD.unit) / 2, text.y - (h * WORD.unit) / 2, w, h, WORD.unit), ink = new Float32Array(w * h);
+  function wordPatch(v, text, spare = 0, aside = spare) { // aside: the spare room left and right
+    const w = WORD.w + 2 * aside, h = WORD.h + 2 * spare, g = v.grid(text.x - (w * WORD.unit) / 2, text.y - (h * WORD.unit) / 2, w, h, WORD.unit), ink = new Float32Array(w * h);
     for (let i = 0; i < ink.length; i++) ink[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
     return ink;
   }
   // The best match of all words counts, but it only has to beat the others that this button can show.
   function nameOfWord(v, text, words, may) {
-    // Betting buttons append a chip icon and amount (for example "REPEAT [chip] 4K").
-    // Search a wider strip for the word template instead of centering it on the whole label.
-    const width = WORD.w + 2 * SLACK + 36;
-    const m = match(wordPatch(v, text, SLACK + 18), width, WORD, words);
-    const next = Math.max(...may.filter((l) => l !== m.label).map((l) => m.all[l] || 0));
-    return may.includes(m.label) && m.score > 0.8 && m.score - next > 0.12 ? m.label : null;
+    // Betting buttons append a chip icon and amount (for example "REPEAT [chip] 4K"), which pushes the word
+    // aside. Only then look further left and right: that takes six times as long, and this runs on every picture.
+    for (const aside of [SLACK, SLACK + 18]) {
+      const m = match(wordPatch(v, text, SLACK, aside), WORD.w + 2 * aside, WORD, words);
+      const next = Math.max(...may.filter((l) => l !== m.label).map((l) => m.all[l] || 0));
+      if (may.includes(m.label) && m.score > 0.8 && m.score - next > 0.12) return m.label;
+    }
+    return null;
   }
 
   // Is anyone else playing? Both other seats show a plus sign when they are free.
