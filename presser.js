@@ -137,7 +137,57 @@
   }
   const aimAt = (aim, x, y) => [aim.x, aim.y].map((f) => (f[0] * x) / 1000 + (f[1] * y) / 1000 + f[2]);
 
-  const api = { createPresser, solveAim, aimAt, TARGETS, MOST };
+  // The aim on a 4:3 iPad, from full screenshots of the game: the table starts at 444, 27.32 of 2752 x 2064
+  // and one table unit is 1.864 wide. Only a first guess: the person has to confirm it.
+  const USUAL = { x: [1864 / 2752, 0, 444 / 2752], y: [0, 1864 / 2064, 27.32 / 2064] };
+
+  // ---------- tapping by hand ----------
+
+  const KEYS = { s: 'stand', h: 'hit', d: 'double', p: 'split' };
+  const NAMES = { stand: 'Stand', hit: 'Hit', double: 'Double', split: 'Split' };
+
+  /*
+   * One click or key by the person becomes one tap on the iPad. It never chooses, queues or repeats
+   * anything, so it is no way round the rules above. `press([x, y])` returns a promise.
+   * click() and key() answer { why } when nothing was sent, or { spot, done }: where the tap goes in
+   * the picture, and a promise with '' or what went wrong.
+   */
+  function createTapper({ press, buttons }) {
+    let place = null, busy = null, clear = null;
+    const size = (f) => `${f.width}x${f.height}`;
+    function tap(aim, x, y) {
+      if (!place) return { why: 'I need to see the table and its buttons first. After that a click works on every screen of the game.' };
+      if (busy) return { why: 'One tap at a time: that one was not sent.' };
+      const [u, v] = aimAt(aim, (x - place.x) / place.k, (y - place.y) / place.k);
+      if (![u, v].every((n) => n > -0.01 && n < 1.01)) return { why: 'That is beside the iPad’s screen, so nothing was sent.' };
+      const done = busy = Promise.resolve().then(() => press([u, v].map((n) => Math.min(1, Math.max(0, n))))).then(() => '', (e) => `I can’t be sure that tap arrived (${e.message.replace(/\.$/, '')}). Look at the iPad before you tap again.`);
+      done.then(() => { busy = null; });
+      return { spot: [x, y], done };
+    }
+    return {
+      // Once per picture. Only a table whose buttons can be read is surely in the right place. That place
+      // stays good while the game shows something else, until the picture changes size.
+      see({ at, frame, reading, time = 0 }) {
+        if (reading && reading.stage) clear = { reading, time };
+        if (place && place.size !== size(frame)) place = null;
+        if (at && !at.zoom && reading && reading.stage) place = { x: at.x, y: at.y, k: at.k, size: size(frame) };
+      },
+      forget() { place = clear = null; },
+      idle: () => busy || Promise.resolve(),
+      click: tap,
+      key(aim, letter, reading, time = 0) {
+        const button = KEYS[letter.toLowerCase()];
+        if (!button) return null;
+        // One unclear picture must not swallow a key, so the last clear one counts for a second.
+        if (reading && !reading.stage && clear && time - clear.time < 1000) reading = clear.reading;
+        if (!reading || reading.stage !== 'play') return { why: 'S, H, D and P work while the game shows Stand, Hit, Double and Split. Click the picture for anything else.' };
+        if (!reading.buttons || !reading.buttons[button]) return { why: `${NAMES[button]} is not lit, so nothing was pressed.` };
+        return place ? tap(aim, place.x + buttons[button][0] * place.k, place.y + buttons[button][1] * place.k) : tap(aim, 0, 0);
+      },
+    };
+  }
+
+  const api = { createPresser, solveAim, aimAt, TARGETS, MOST, USUAL, createTapper };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Presser = api;
 })(typeof self !== 'undefined' ? self : this);

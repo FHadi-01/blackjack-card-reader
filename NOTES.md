@@ -48,12 +48,12 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **The buttons:** Stand, Hit, Split and Double share their places with Clear, Repeat, Double and Deal. The reader checks the words before every press.
 - The pointer rests on empty carpet above the buttons, because a pointer on a button hides its word.
 - After each press the table must do what the button says, or it stops and asks for a new aim. One case shows only the next time: a Double that lands on Hit and makes 21, because the hand ends the same way.
+- **Tapping by hand (2026-12-26):** a click in the picture, or S, H, D or P, is one tap on the iPad. Allowed during a tournament too, because the person decides every tap. No key plays "the best move", on purpose.
+- **The first aim** comes from the 2752 x 2064 screenshots: table at 444, 27.32 and 1.864 pixels per unit. The person confirms it before it is used.
+- Windows sends the pointer to every device that joined, and a paired phone can join too. The iPad is picked by its name. On 2026-12-26 a real device joined for the first time; whether it was the iPad is not known.
 - **Tested:** publishing the mouse on this PC, every rule, and whole hands on a pretend iPad through real screen capture.
 - **Not tested:** pairing and pressing on a real iPad, a real table without the tournament panel, and the real betting screen with chips down.
 
-## Blackjackist table (from the user's screenshots, 2026-12-25)
-
-- The table says blackjack pays 3 to 2, and the dealer draws to 16 and stands on all 17s.
 ## The look (2026-12-26)
 
 - The user found the first blue look bland and asked for a casino or Caesars Palace style. A palace with marble, columns and gold was made and rejected the same evening: "this looks horrible, forget my last idea, just make it look good".
@@ -61,6 +61,9 @@ The user knew about the terms and the risk to the account, and chose to have the
 - Colour carries meaning. Each move has its own, as on a strategy card: Hit blue, Stand yellow, Double violet, Split pink. The top of the advice, the pointer on the picture and the buttons of the practice table all use it. Teal is won, coral is lost.
 - The colours were checked for contrast, and the pairs in charts for colour blindness.
 
+## Blackjackist table (from the user's screenshots, 2026-12-25)
+
+- The table says blackjack pays 3 to 2, and the dealer draws to 16 and stands on all 17s.
 - Doubling 2 + 6 and doubling after a split were both offered.
 - The discard tray was empty in the first hand and held cards later. The live reader uses an empty tray as the sign of a shuffle, and tests whether the deck really carries over.
 - The rules above this section came from Texas Poker's blackjack, a different game by the same company.

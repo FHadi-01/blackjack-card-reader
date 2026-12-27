@@ -2,12 +2,12 @@
 
 Tools that run on your own PC. Double-click `Start live reader.cmd` and use the links at the top of the page:
 
-- **Live reader:** watches a mirrored iPad playing Blackjackist, reads the cards, points at the best move and saves every hand. It can also press the buttons for you.
+- **Live reader:** watches a mirrored iPad playing Blackjackist, reads the cards, points at the best move and saves every hand. A click in the picture taps the iPad, and it can also press the buttons by itself.
 - **Practice table:** a blackjack table where the autopilot finds the best move and plays it by itself, or you play and it checks you.
 - **Analysis:** everything measured so far, next to what perfect play and ordinary luck would give.
 - **Calculator:** you enter the cards by hand. Double-click `index.html`. There is nothing to install, and it works offline.
 
-In the real game it points and you press, unless you start [pressing by itself](#let-it-press-the-buttons).
+In the real game it points and you press, on the iPad or [from this PC](#press-the-ipads-buttons-from-here), unless you start pressing by itself.
 
 ## Live reader
 
@@ -40,19 +40,27 @@ The page reads the number of chips under your picture. From that it knows your b
 
 ### Let it press the buttons
 
-> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has been rehearsed on a pretend iPad only. Try it for a few hands and watch it.
+### Press the iPad's buttons from here
 
-This PC becomes a Bluetooth mouse for the iPad. It needs no hardware or extra program, only Windows with Bluetooth on.
+The mirrored picture only goes one way. To press buttons, this PC becomes a Bluetooth mouse for the iPad. It needs no hardware or extra program, only Windows with Bluetooth on.
 
 1. Start the live reader and choose the iPad window, as above.
-2. Press **Connect the iPad**. On the iPad, open Settings, Bluetooth and tap the name of this PC. Accept the pairing question on both screens.
-3. Go back to the game and press **Set the aim**. The pointer visits four places on the iPad. Each time, click the same place in the picture. Then check that the pointer visits the four buttons and press **Yes, use this**. The aim is remembered; set it again after turning the iPad.
-4. Place your first bet by hand. The autopilot repeats that bet.
-5. Choose when it must stop, then press **Start pressing**.
+2. At the bottom of the page, open **Press the iPad's buttons from here** and press **Connect the iPad**. On the iPad, open Settings, Bluetooth and tap the name of this PC. Accept the pairing question on both screens.
+3. Go back to the game and press **Set the aim**. The pointer visits the four buttons. If it is on each one, press **Yes, use this**. If not, press **No, let me show you** and click the pointer's place in the picture four times.
+
+The aim is remembered. Set it again after turning the iPad.
+
+**Click to tap:** a click in the picture taps the same place on the iPad. Keys: S stand, H hit, D double, P split, only while that button is lit. Each click or key is one tap. The tick under the picture turns this off.
+
+#### Let it press by itself
+
+> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has been rehearsed on a pretend iPad only. Try it for a few hands and watch it.
+
+Place your first bet by hand; the autopilot repeats that bet. Choose when it must stop, then press **Start pressing**.
 
 It presses only while the picture proves all of this:
 
-- Both other seats are free and no tournament is showing. A tournament counts those hands against other people. While the Star Tournament panel is on the table, pressing stays off; pointing and speaking still work.
+- Both other seats are free and no tournament is showing. A tournament counts those hands against other people. While the Star Tournament panel is on the table, pressing by itself stays off; pointing, speaking and your own clicks still work.
 - Your cards, the dealer's card and your total are certain.
 - The words on the buttons are the expected ones, and the button is lit.
 

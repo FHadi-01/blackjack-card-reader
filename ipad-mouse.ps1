@@ -18,8 +18,11 @@ function State($name, $text) { if ("$name$text" -ne $script:told) { $script:told
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Devices.Bluetooth.BluetoothAdapter, Windows.Devices.Bluetooth, ContentType = WindowsRuntime]
+$null = [Windows.Devices.Bluetooth.BluetoothLEDevice, Windows.Devices.Bluetooth, ContentType = WindowsRuntime]
 $null = [Windows.Devices.Bluetooth.GenericAttributeProfile.GattServiceProvider, Windows.Devices.Bluetooth, ContentType = WindowsRuntime]
 $null = [Windows.Devices.Radios.Radio, Windows.Devices.Radios, ContentType = WindowsRuntime]
+$null = [Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType = WindowsRuntime]
+$Info = [Windows.Devices.Enumeration.DeviceInformation]
 $G = 'Windows.Devices.Bluetooth.GenericAttributeProfile'
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' }
 function Wait-For($operation, [type]$type, $ms = 8000) {
@@ -57,6 +60,17 @@ function Start-Offer($provider) {
   $provider.StartAdvertising($a)
 }
 
+# Windows sends to every device that joined, and a phone paired with this PC can join too. Only one may get
+# the pointer: the one called iPad. If no device has that name, one that joined alone is taken.
+# joined: @{ id; name } of each. known: the names this PC knows. Answers @{ id; text }, with id '' for none.
+function Select-One($joined, $known) {
+  $joined = @($joined); $ipads = @($joined | Where-Object { $_.name -match 'iPad' })
+  $one = if ($ipads.Count -eq 1) { $ipads[0] } elseif ($joined.Count -eq 1 -and -not @($known | Where-Object { $_ -match 'iPad' }).Count) { $joined[0] }
+  if ($one) { return @{ id = $one.id; text = $(if ($one.name -and $one.name -notmatch 'iPad') { "$($one.name) is connected." } else { 'The iPad is connected.' }) } }
+  $names = (@($joined | ForEach-Object { if ($_.name) { $_.name } else { 'a device without a name' } }) | Sort-Object) -join ', '
+  if ($joined.Count) { @{ id = ''; text = "Joined: $names. I can't tell that this is the iPad, so nothing is sent. Turn Bluetooth off on the other device, then tap $env:COMPUTERNAME in the iPad's Bluetooth settings." } } else { @{ id = ''; text = '' } }
+}
+
 $providers = @(); $script:last = $null
 try {
   $adapter = Wait-For ([Windows.Devices.Bluetooth.BluetoothAdapter]::GetDefaultAsync()) ([Windows.Devices.Bluetooth.BluetoothAdapter])
@@ -83,15 +97,29 @@ try {
   Start-Sleep -Milliseconds 1200
   if ("$($hid.AdvertisementStatus)" -notlike 'Started*') { throw "Windows did not start offering the mouse ($($hid.AdvertisementStatus))." }
 
-  function Test-Joined { @($reports[2].SubscribedClients | Where-Object { "$($_.Session.SessionStatus)" -eq 'Active' }).Count -gt 0 }
+  $script:chosen = @{ key = ''; id = ''; text = ''; at = [DateTime]::Now }
+  function Get-Joined { @($reports[2].SubscribedClients | Where-Object { "$($_.Session.SessionStatus)" -eq 'Active' }) }
+  function Get-Ipad { # the device that gets the pointer, or nothing
+    $all = @(Get-Joined); $ids = @($all | ForEach-Object { "$($_.Session.DeviceId.Id)" }); $key = ($ids | Sort-Object) -join ' '
+    if ($key -ne $script:chosen.key -or ($key -and -not $script:chosen.id -and ([DateTime]::Now - $script:chosen.at).TotalSeconds -gt 5)) { # a name can take a moment to arrive
+      $joined = @($ids | Select-Object -Unique | ForEach-Object { $id = $_; @{ id = $id; name = $(try { (Wait-For ($Info::CreateFromIdAsync($id)) $Info 2000).Name } catch { '' }) } })
+      $known = @(try { (Wait-For ($Info::FindAllAsync([Windows.Devices.Bluetooth.BluetoothLEDevice]::GetDeviceSelector())) ([Windows.Devices.Enumeration.DeviceInformationCollection]) 3000) | ForEach-Object { $_.Name } } catch { })
+      $script:chosen = (Select-One $joined $known) + @{ key = $key; at = [DateTime]::Now }
+    }
+    $all | Where-Object { "$($_.Session.DeviceId.Id)" -eq $script:chosen.id } | Select-Object -First 1
+  }
   function Send($x, $y, $button) {
     [byte[]]$b = @($button, ($x -band 255), ($x -shr 8), ($y -band 255), ($y -shr 8))
-    $sent = Wait-For ($reports[2].NotifyValueAsync((Bytes $b))) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Bluetooth.GenericAttributeProfile.GattClientNotificationResult]])
+    $ipad = Get-Ipad
+    if (-not $ipad) { throw 'The iPad is not connected.' }
+    $one = [Windows.Devices.Bluetooth.GenericAttributeProfile.GattClientNotificationResult]
+    $sent = if (@(Get-Joined).Count -eq 1) { Wait-For ($reports[2].NotifyValueAsync((Bytes $b))) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Bluetooth.GenericAttributeProfile.GattClientNotificationResult]]) }
+      else { Wait-For ($reports[2].NotifyValueAsync((Bytes $b), $ipad)) $one }
     if (-not @($sent | Where-Object { "$($_.Status)" -eq 'Success' }).Count) { throw 'The iPad did not take it.' }
     Start-Sleep -Milliseconds 30
   }
   function Invoke-Pointer($what, $fx, $fy) {
-    if (-not (Test-Joined)) { throw 'The iPad is not connected.' }
+    if (-not (Get-Ipad)) { throw 'The iPad is not connected.' }
     $x = [int][math]::Round([math]::Min(1, [math]::Max(0, $fx)) * 32767); $y = [int][math]::Round([math]::Min(1, [math]::Max(0, $fy)) * 32767)
     # The same place twice in a row counts as no movement, so step aside first.
     if ("$x,$y" -eq $script:last) { Send ([math]::Abs($x - 8)) $y 0 }
@@ -118,9 +146,9 @@ try {
       } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; Say @{ id = [int]$w[0]; ok = $false; error = $e.Message } }
       $next = $in.ReadLineAsync()
     }
-    if (Test-Joined) { State 'connected' 'The iPad is connected.' }
+    if (Get-Ipad) { State 'connected' $script:chosen.text }
     else {
-      State 'waiting' "Waiting for the iPad. On the iPad, open Settings, Bluetooth and tap $env:COMPUTERNAME."
+      State 'waiting' $(if ($script:chosen.text) { $script:chosen.text } else { "Waiting for the iPad. On the iPad, open Settings, Bluetooth and tap $env:COMPUTERNAME." })
       # Some adapters stop offering after a connection. Offer again so the iPad can come back.
       if (([DateTime]::Now - $offered).TotalSeconds -gt 5) { $offered = [DateTime]::Now; if ("$($hid.AdvertisementStatus)" -notlike 'Started*') { try { Start-Offer $hid } catch { } } }
     }

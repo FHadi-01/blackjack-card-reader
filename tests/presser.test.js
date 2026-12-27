@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { execFileSync } = require('child_process');
 const B = require('../engine.js');
 const T = require('../tracker.js');
 const G = require('../table.js');
@@ -191,4 +192,77 @@ test('the Bluetooth runner passes commands on and survives a helper that stops',
   const late = m.send('press', 0, 0); child.emit('exit');
   await assert.rejects(late, /helper stopped/);
   assert.equal(m.state().state, 'error');
+});
+
+// ---------- tapping by hand ----------
+
+function tapping(aim = P.USUAL) {
+  const sent = [], free = [];
+  const t = P.createTapper({ buttons: R.BUTTONS, press: (spot) => { sent.push(spot.map((n) => Math.round(n * 1000) / 1000)); return new Promise((good, bad) => free.push({ good, bad })); } });
+  const frame = { width: 1376, height: 1032 }, at = { x: 222, y: 13.66, k: 0.932 }; // the iPad at half size
+  return { t, sent, free, frame, at, aim, reading: { stage: 'play', buttons: { stand: true, hit: true, double: false, split: false } } };
+}
+
+test('one click is one tap at the same place on the iPad, also while the game shows another screen', async () => {
+  const q = tapping();
+  assert.match(q.t.click(q.aim, 700, 500).why, /see the table/); // no table seen yet
+  q.t.see(q);
+  const a = q.t.click(q.aim, 688, 516);
+  assert.deepEqual(a.spot, [688, 516]);
+  await settle();
+  assert.deepEqual(q.sent, [[0.5, 0.5]]);
+  assert.match(q.t.click(q.aim, 688, 516).why, /One tap at a time/); // not kept for later either
+  q.free[0].good(); assert.equal(await a.done, ''); await settle();
+  assert.equal(q.sent.length, 1);
+  q.t.see({ ...q, at: null, reading: null }); // a menu: the last sure place still counts
+  q.t.see({ ...q, at: { x: 0, y: 0, k: 1.3, zoom: true }, reading: null });
+  q.t.see({ ...q, at: { x: 50, y: 50, k: 0.5 }, reading: { stage: null } }); // something blue that is no table
+  const b = q.t.click(q.aim, 1376, 0); await settle();
+  assert.deepEqual(q.sent[1], [1, 0]);
+  q.free[1].bad(new Error('The iPad did not answer in time.'));
+  assert.match(await b.done, /can’t be sure that tap arrived \(The iPad did not answer in time\)\. Look at the iPad/);
+  await settle();
+  assert.match(q.t.click(q.aim, 1390, 500).why, /beside the iPad/); // the black bar beside the picture
+  q.t.see({ ...q, frame: { width: 900, height: 675 }, at: null, reading: null });
+  assert.match(q.t.click(q.aim, 688, 516).why, /see the table/); // the window changed size
+});
+
+test('the keys press only a button that is lit, and only while playing', async () => {
+  const q = tapping(); q.t.see(q);
+  for (const [letter, reading, why] of [
+    ['d', q.reading, /Double is not lit/], ['p', q.reading, /Split is not lit/], ['h', { ...q.reading, buttons: null }, /Hit is not lit/],
+    ['s', { ...q.reading, stage: 'bet' }, /work while the game shows/], ['s', { ...q.reading, stage: 'insure' }, /work while the game shows/], ['s', null, /work while the game shows/]]) assert.match(q.t.key(q.aim, letter, reading).why, why);
+  assert.equal(q.t.key(q.aim, 'x', q.reading), null);
+  await settle();
+  assert.deepEqual(q.sent, []);
+  const a = q.t.key(q.aim, 'H', q.reading); await settle();
+  assert.deepEqual(q.sent, [P.aimAt(P.USUAL, ...R.BUTTONS.hit).map((n) => Math.round(n * 1000) / 1000)]);
+  q.free[0].good(); await a.done;
+});
+
+test('the first guess for the aim fits a full screenshot of a 4:3 iPad', () => {
+  assert.deepEqual(P.aimAt(P.USUAL, 0, 0).map((n) => Number(n.toFixed(4))), [0.1613, 0.0132]);
+  for (const b of Object.values(R.BUTTONS)) for (const n of P.aimAt(P.USUAL, ...b)) assert.ok(n > 0.7 && n < 1);
+});
+
+test('only the iPad gets the pointer when another device joins too', { skip: process.platform !== 'win32' && 'needs Windows PowerShell' }, () => {
+  const cases = [
+    [[['a', 'iPad']], ['iPad', 'Phone'], 'a'], [[['b', 'Phone'], ['a', 'My iPad']], ['iPad', 'Phone'], 'a'],
+    [[['b', 'Phone']], ['iPad', 'Phone'], ''], [[['b', 'Tablet']], ['Tablet'], 'b'], [[['b', 'Tablet'], ['c', 'Phone']], ['Tablet', 'Phone'], ''], [[['b', '']], [], 'b'], [[], ['iPad'], '']];
+  const text = (s) => `'${s}'`, list = (a) => `@(${a.join(',')})`;
+  const run = cases.map(([joined, known]) => `(Select-One ${list(joined.map(([id, name]) => `@{id=${text(id)};name=${text(name)}}`))} ${list(known.map(text))}).id + '|'`).join(';');
+  const file = path.join(__dirname, '..', 'ipad-mouse.ps1').replace(/'/g, "''");
+  const script = `$f=[System.Management.Automation.Language.Parser]::ParseFile('${file}',[ref]$null,[ref]$null).Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Select-One'},$true); Invoke-Expression $f.Extent.Text; ${run}`;
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8' });
+  assert.deepEqual(out.split('|').map((s) => s.trim()).slice(0, -1), cases.map((c) => c[2]));
+});
+
+test('one unclear picture does not swallow a key, but an old one does not count', async () => {
+  const q = tapping(), unclear = { stage: null, buttons: null };
+  q.t.see({ ...q, time: 5000 }); q.t.see({ ...q, reading: unclear, time: 5160 });
+  assert.match(q.t.key(q.aim, 'h', unclear, 6100).why, /work while the game shows/);
+  assert.match(q.t.key(q.aim, 'd', unclear, 5200).why, /Double is not lit/);
+  const a = q.t.key(q.aim, 'h', unclear, 5200); await settle();
+  assert.equal(q.sent.length, 1);
+  q.free[0].good(); await a.done;
 });

@@ -1,7 +1,10 @@
 'use strict';
-const { test, expect, chromium } = require('@playwright/test');
+const { test, expect: usual, chromium } = require('@playwright/test');
+const expect = usual.configure({ timeout: 15000 }); // two pages and screen capture at once are slow on a busy computer
+const fs = require('fs');
 const path = require('path');
 const R = require('../reader.js');
+const P = require('../presser.js');
 const readPng = require('../tools/png.js');
 const pretend = require('./pretend.js');
 
@@ -20,6 +23,8 @@ const spot = (page) => page.evaluate(() => {
   const mid = (a) => a.sort((p, q) => p - q)[a.length >> 1];
   return xs.length < 8 ? null : [mid(xs) / v.width, mid(ys) / v.height];
 });
+
+test.beforeEach(() => { mouse.now = { state: 'off', text: '' }; mouse.log.length = 0; });
 
 test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops for a tournament', async () => {
   test.setTimeout(120000);
@@ -80,16 +85,21 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
     await page.goto(site.url);
     await pretend.choose(expect, page, ipad);
     const go = page.getByRole('button', { name: 'Start pressing' });
-    await page.getByText('Let the autopilot press the buttons').click();
+    await page.getByText('Press the iPad’s buttons from here').click();
     await expect(go).toBeDisabled();
+    await expect(page.locator('#ipad-status')).toHaveText('Off. Press Connect the iPad to begin.');
     await page.getByRole('button', { name: 'Connect the iPad' }).click();
-    await page.getByRole('button', { name: 'Set the aim' }).click();
-    const spots = [[-1, -1]];
+    await expect(page.locator('#ipad-status')).toHaveText('The iPad is connected. Now press Set the aim, so I know where the buttons are on it.');
+    await page.locator('#ipad-aim').click();
+    // The usual place is tried first. This table is somewhere else on its screen, so the answer is no.
+    await expect(page.locator('#aim-help')).toContainText('Is it on each one?');
+    await page.getByRole('button', { name: 'No, let me show you' }).click();
+    const spots = [];
     for (let i = 1; i <= 4; i++) {
       await expect(page.locator('#aim-help')).toContainText(`Click ${i} of 4`);
-      // Find the pointer in the picture and click it, as a person would. It must have moved and come to rest.
+      // Find the pointer in the picture and click it, as a person would. It must have come to rest in the place meant by this step.
       let seen = null;
-      await expect.poll(async () => { const p = await spot(page), still = p && seen && Math.hypot(p[0] - seen[0], p[1] - seen[1]) < 0.003; seen = p; return !!still && Math.hypot(p[0] - spots.at(-1)[0], p[1] - spots.at(-1)[1]) > 0.05; }, { intervals: [200], timeout: 15000 }).toBe(true);
+      await expect.poll(async () => { const p = await spot(page), still = p && seen && Math.hypot(p[0] - seen[0], p[1] - seen[1]) < 0.003; seen = p; return !!still && Math.hypot(p[0] - P.TARGETS[i - 1][0], p[1] - P.TARGETS[i - 1][1]) < 0.06; }, { intervals: [200], timeout: 15000 }).toBe(true);
       spots.push(seen);
       const view = await page.locator('#view').boundingBox();
       await page.mouse.click(view.x + seen[0] * view.width, view.y + seen[1] * view.height);
@@ -98,11 +108,15 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-aim.png`, fullPage: true });
     await page.getByRole('button', { name: 'Yes, use this' }).click();
     expect(pressed).toEqual([]); // aiming never presses
-    console.log('pointer seen at', JSON.stringify(spots.slice(1).map((p) => p.map((n) => Number(n.toFixed(3))))), 'picture', await page.evaluate(() => { const v = document.getElementById('view'); return `${v.width}x${v.height}`; }));
+    console.log('pointer seen at', JSON.stringify(spots.map((p) => p.map((n) => Number(n.toFixed(3))))), 'picture', await page.evaluate(() => { const v = document.getElementById('view'); return `${v.width}x${v.height}`; }));
 
     await expect(go).toBeEnabled();
     await go.click();
     await expect.poll(() => pressed.length, { timeout: 40000 }).toBeGreaterThanOrEqual(4);
+    // Your own clicks and keys send nothing while it presses by itself.
+    await page.locator('#view').click({ position: { x: 200, y: 200 } });
+    await expect(page.locator('#tap-note')).toHaveText('The autopilot is pressing. Press Stop or Esc first.');
+    await page.keyboard.press('h');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-play.png`, fullPage: true });
     await expect(page.locator('#ipad-status')).toContainText('A tournament is showing', { timeout: 40000 });
     const round = ['bet hit', 'bet double', '21 stand'];
@@ -125,4 +139,105 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
       await expect(page.locator('#ipad-status')).toHaveText('Stopped by you.');
     }
   } finally { over = true; timers.forEach(clearTimeout); await browser.close(); }
+});
+
+test('a click in the picture or a key is one tap on the iPad, also while a tournament keeps the autopilot off', async () => {
+  test.setTimeout(90000);
+  const browser = await pretend.open(chromium);
+  try {
+    // The same shape and the same place of the table as on a real 4:3 iPad.
+    const context = await browser.newContext({ viewport: { width: 1240, height: 940 } }), ipad = await context.newPage();
+    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><div style="position:absolute;left:60px;top:20px;width:1100px"><canvas id="c" width="1376" height="1032" style="width:100%;display:block"></canvas></div><b id="clock" style="position:absolute;left:0;top:0;color:#444"></b>');
+    await ipad.evaluate(() => { let n = 0; setInterval(() => { document.getElementById('clock').textContent = ++n % 10; }, 250); });
+    const show = (n) => ipad.evaluate(async ([shot, k]) => {
+      const x = document.getElementById('c').getContext('2d'); x.fillStyle = '#223'; x.fillRect(0, 0, 1376, 1032);
+      if (!shot) return;
+      const i = new Image(), f = k / shot.k; i.src = shot.src; await i.decode();
+      x.setTransform(f, 0, 0, f, 222 - shot.x * f, 13.66 - shot.y * f); x.drawImage(i, 0, 0); x.setTransform(1, 0, 0, 1, 0, 0);
+    }, [n && where(n), 0.932]);
+    await show('bet');
+    const taps = [];
+    mouse.act = async (what, x, y) => { if (what === 'press') taps.push([x, y]); };
+
+    const page = await context.newPage();
+    // One failure below is made on purpose, so that one line in the console is expected.
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(site.url);
+    await pretend.choose(expect, page, ipad);
+    await show('37'); // your turn, with the tournament panel up; Stand and Hit are lit
+    await expect(page.locator('#status')).toHaveText('Reading the hand');
+    const view = page.locator('#view'), note = page.locator('#tap-note'), status = page.locator('#ipad-status'), go = page.locator('#ipad-go');
+    // A place on the iPad, as a place in the picture on the page.
+    const at = async (u, v) => { const b = await view.boundingBox(), s = await page.evaluate(() => { const c = document.getElementById('view'); return [c.width, c.height]; }); const sent = await ipad.evaluate(() => [innerWidth, innerHeight]); return { x: ((60 + u * 1100) / sent[0]) * b.width, y: ((20 + v * 825) / (sent[0] * s[1] / s[0])) * b.height }; };
+    const near = (p, u, v) => Math.hypot(p[0] - u, p[1] - v) < 0.02;
+
+    // Before it is set up, a click says which step is missing.
+    await view.click({ position: await at(0.5, 0.5) });
+    await expect(note).toContainText('connect it first');
+    await page.getByRole('button', { name: 'Connect the iPad' }).click();
+    await page.locator('#ipad-next').getByRole('button', { name: 'Set the aim' }).click();
+    await expect(page.locator('#aim-help')).toContainText('Is it on each one?');
+    await expect.poll(() => mouse.log.length, { timeout: 20000 }).toBeGreaterThan(3);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-guess.png` });
+    await page.getByRole('button', { name: 'Yes, use this' }).click(); // one answer is enough here
+    await expect(note).toContainText('Done. A click in this picture now taps the iPad.');
+    expect(taps).toEqual([]);
+
+    await expect(status).toContainText('A tournament is showing');
+    await expect(status).toContainText('click it in the picture');
+    await expect(go).toBeDisabled();
+    await view.click({ position: await at(0.75, 0.88) }); // Stand
+    await expect.poll(() => taps.length, { timeout: 15000 }).toBe(1);
+    expect(near(taps[0], 0.75, 0.88), `landed at ${taps[0]}`).toBe(true);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-tap.png` });
+
+    // Keys: only a lit button, one tap for each press, and never while a list has the focus.
+    // A slow computer may need longer: first the tap itself, then the pointer going back to its rest.
+    const settled = async (n, rests = true) => {
+      await expect.poll(() => taps.length, { timeout: 15000 }).toBe(n);
+      if (rests) await expect.poll(() => mouse.log.at(-1), { timeout: 15000 }).toBe('point');
+      await page.waitForTimeout(700);
+      expect(taps.length).toBe(n);
+    };
+    await settled(1);
+    await page.keyboard.down('h'); await page.keyboard.down('h'); await page.keyboard.down('h'); await page.keyboard.up('h');
+    await settled(2);
+    const [hx, hy] = P.aimAt(P.USUAL, ...R.BUTTONS.hit);
+    expect(near(taps[1], hx, hy), `landed at ${taps[1]}`).toBe(true);
+    await page.keyboard.press('p');
+    await expect(note).toHaveText('Split is not lit, so nothing was pressed.');
+    await page.locator('#ipad-hands').focus(); await page.keyboard.press('h'); await page.locator('#ipad-hands').blur();
+    await page.keyboard.press('Control+h');
+    await settled(2);
+
+    // Another screen of the game: a click still works, and lands where it should.
+    await show(null);
+    await expect(page.locator('#status')).toContainText('I can’t see the blue table');
+    await view.click({ position: await at(0.05, 0.06) });
+    await expect.poll(() => taps.length, { timeout: 15000 }).toBe(3);
+    expect(near(taps[2], 0.05, 0.06), `landed at ${taps[2]}`).toBe(true);
+
+    // When the iPad does not take it, you are told.
+    mouse.act = async () => { throw new Error('The iPad did not answer in time.'); };
+    await page.waitForTimeout(400);
+    await view.click({ position: await at(0.5, 0.5) });
+    await expect(note).toContainText('can’t be sure that tap arrived');
+
+    expect(errors).toEqual([expect.stringContaining('500')]);
+
+    // Switched off, a click does nothing, and that is remembered.
+    mouse.act = async (what, x, y) => { if (what === 'press') taps.push([x, y]); };
+    await page.getByLabel('Click to tap the iPad').uncheck();
+    await view.click({ position: await at(0.5, 0.5) }); await page.keyboard.press('s');
+    await settled(3, false);
+    await page.reload();
+    await expect(page.getByLabel('Click to tap the iPad')).not.toBeChecked();
+    expect(errors.length).toBe(1);
+
+    // Every tap is in the log, also the one that did not arrive.
+    const file = fs.readdirSync(site.file('.')).find((f) => f.startsWith('log-')), log = site.lines(file);
+    expect(log.filter((e) => e.type === 'press').map((e) => [e.by, e.sent])).toEqual([['you', true], ['you', true], ['you', true], ['you', false]]);
+    expect(log.map((e) => e.type)).toContain('aim');
+  } finally { await browser.close(); }
 });
