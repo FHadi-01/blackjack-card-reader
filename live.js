@@ -627,5 +627,6 @@
     drawStats(); drawMoney(); drawForget();
   }).catch((e) => { trouble = `Could not load earlier hands: ${e.message}. Start the page with “Start live reader”.`; showStatus(); });
   setTimeout(() => { edgeWith([]); drawCount(); }, 400); // slow, so after the page is on screen
-  new Worker('tick.js').onmessage = () => { if (stream) tick(); };
+  const timer = new Worker('tick.js');
+  timer.onmessage = () => { try { if (stream) tick(); } finally { timer.postMessage(0); } };
 })();

@@ -12,7 +12,7 @@ const T = require('../tracker.js');
 function fake() {
   const W = window.W = { now: 1798400000000, at: null, reading: null, tick: null };
   const real = window.Worker;
-  window.Worker = function (url) { return /tick\.js/.test(url) ? { set onmessage(f) { W.tick = () => f({}); } } : new real(url); };
+  window.Worker = function (url) { return /tick\.js/.test(url) ? { set onmessage(f) { W.tick = () => f({}); }, postMessage() {} } : new real(url); };
   Date.now = () => W.now;
   let reader;
   Object.defineProperty(window, 'Reader', { configurable: true, get: () => reader, set(v) { reader = v; v.locate = () => W.at; v.read = () => W.reading; } });
@@ -158,4 +158,32 @@ test('says why a round has no profit', async ({ page }) => {
   await (await says(known, noBet)).toContainText('1 round is not in these totals, because I could not see the bet in chips. In bets it comes to −1.0 bet.');
   await (await says(known, noPay)).toContainText('1 round is not in these totals, because the chips did not show what it paid. In bets it comes to −1.0 bet.');
   await (await says(known, noBet, noPay)).toContainText('2 rounds are not in these totals, because I could not see the bet in chips, or the chips did not show what they paid. In bets they come to −2.0 bets.');
+});
+
+test('a computer too slow for every picture skips some, and the page never freezes', async ({ page }) => {
+  site.watch(page);
+  // The real timer, with a reader that needs 400 ms for each picture until W.slow is 0.
+  await page.addInitScript(() => {
+    const W = window.W = { slow: 400, looks: 0 };
+    let reader;
+    Object.defineProperty(window, 'Reader', { configurable: true, get: () => reader, set(v) { reader = v; v.locate = () => { W.looks++; const end = performance.now() + W.slow; while (performance.now() < end); return null; }; } });
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = 400; c.height = 300;
+      setInterval(() => { x.fillStyle = x.fillStyle === '#111111' ? '#121212' : '#111111'; x.fillRect(0, 0, 400, 300); }, 50);
+      return c.captureStream(30);
+    };
+  });
+  await page.goto(site.url);
+  await page.getByRole('button', { name: 'Choose the iPad window' }).click();
+  await page.waitForFunction(() => window.W.looks > 8);
+  // With the slowness gone, only the usual six pictures a second follow: nothing was waiting in line.
+  const burst = await page.evaluate(async () => {
+    const { W } = window; W.slow = 0;
+    const before = W.looks; await new Promise((r) => { setTimeout(r, 500); });
+    return W.looks - before;
+  });
+  expect(burst).toBeLessThanOrEqual(4);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('#status')).toContainText('Not connected');
 });

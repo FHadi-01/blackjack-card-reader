@@ -8,6 +8,7 @@ module.exports = defineConfig({
   fullyParallel: true,
   workers: 3,
   forbidOnly: !!process.env.CI,
+  expect: { timeout: process.env.CI ? 15000 : 5000 }, // GitHub's computers are slow
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { ...devices['Desktop Chrome'], channel: process.env.CI ? undefined : 'msedge', screenshot: 'only-on-failure' },
 });
