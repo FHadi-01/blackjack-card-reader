@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Blocks every network request: the page only works with what is in this folder. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src data: 'self' file:; font-src 'self' file:">
 <title>Blackjack odds</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
+<header><div class="lintel">
   <h1>Blackjack odds</h1>
   <fieldset class="mode">
     <legend class="hidden">Deck</legend>
@@ -19,7 +19,7 @@
   </fieldset>
   <p id="left" class="left" aria-live="polite"></p>
   <button id="shuffle" type="button">New shuffle</button>
-</header>
+</div></header>
 
 <main>
   <section class="table" aria-label="Cards">
@@ -33,7 +33,7 @@
     <p class="hint">Keyboard: A, 2–9, 0 for ten, J, Q, K. Backspace undoes, Enter starts the next hand.</p>
   </section>
 
-  <section class="odds" aria-label="Odds" aria-live="polite" id="odds"></section>
+  <div class="temple"><section class="odds" aria-label="Odds" aria-live="polite" id="odds"></section></div>
 </main>
 
 <section class="rules" aria-labelledby="rulesTitle">

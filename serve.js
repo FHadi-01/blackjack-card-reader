@@ -15,8 +15,10 @@ const FILES = {
   '/shared.js': 'shared.js', '/cockpit.js': 'cockpit.js', '/stage.js': 'stage.js', '/charts.js': 'charts.js', '/odds.js': 'odds.js', '/table.js': 'table.js',
   '/presser.js': 'presser.js', '/ipad.js': 'ipad.js', '/autopilot.js': 'autopilot.js', '/analysis.js': 'analysis.js', '/odds-worker.js': 'odds-worker.js',
   '/calculator': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css',
+  '/art/cinzel.woff2': 'art/cinzel.woff2', '/art/libre-franklin.woff2': 'art/libre-franklin.woff2', '/art/marble.webp': 'art/marble.webp', '/art/porphyry.webp': 'art/porphyry.webp',
+  '/art/temple-top.svg': 'art/temple-top.svg', '/art/temple-shaft.svg': 'art/temple-shaft.svg', '/art/temple-base.svg': 'art/temple-base.svg', '/art/key.svg': 'art/key.svg', '/art/wreath.svg': 'art/wreath.svg',
 };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const LIMIT = 8e6;
 const NAME = /^[0-9TZ-]{10,40}-(play|end)$/;
 

@@ -13,12 +13,16 @@
     const text = (id, cls, words) => svg('text', { class: cls }, svg('textPath', { href: `#${id}`, startOffset: '50%', 'text-anchor': 'middle' }, words));
     return svg('svg', { viewBox: '0 0 1000 620', class: 'felt', 'aria-hidden': 'true' },
       svg('defs', {},
-        svg('radialGradient', { id: 'cloth', cx: '50%', cy: '30%', r: '75%' }, svg('stop', { offset: 0, 'stop-color': '#2f86b5' }), svg('stop', { offset: 0.55, 'stop-color': '#1d6793' }), svg('stop', { offset: 1, 'stop-color': '#134a6d' })),
-        svg('linearGradient', { id: 'wood', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: 0, 'stop-color': '#a8642c' }), svg('stop', { offset: 0.5, 'stop-color': '#7d441a' }), svg('stop', { offset: 1, 'stop-color': '#4f290e' })),
-        arc('arc1', 350, 118), arc('arc2', 372, 150)),
+        svg('radialGradient', { id: 'cloth', cx: '50%', cy: '30%', r: '75%' }, svg('stop', { offset: 0, 'stop-color': '#166c4b' }), svg('stop', { offset: 0.55, 'stop-color': '#0f553c' }), svg('stop', { offset: 1, 'stop-color': '#07352a' })),
+        svg('linearGradient', { id: 'wood', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: 0, 'stop-color': '#7b3423' }), svg('stop', { offset: 0.5, 'stop-color': '#4e1a14' }), svg('stop', { offset: 1, 'stop-color': '#240a0a' })),
+        svg('linearGradient', { id: 'gilding', x1: 0, y1: 0, x2: 1, y2: 1 }, svg('stop', { offset: 0, 'stop-color': '#f3dc9c' }), svg('stop', { offset: 0.45, 'stop-color': '#8f6a22' }), svg('stop', { offset: 0.7, 'stop-color': '#e8c877' }), svg('stop', { offset: 1, 'stop-color': '#8f6a22' })),
+        svg('pattern', { id: 'meander', width: 23, height: 16, patternUnits: 'userSpaceOnUse', y: 17 }, svg('path', { class: 'meander', d: 'M 0 13 H 3.5 V 3.5 H 17 V 9.5 H 9.5 V 7 M 17 3.5 H 20 V 13 H 23' })),
+        arc('arc1', 350, 24), arc('arc2', 372, 44)),
       svg('path', { d: 'M 14 14 H 986 V 190 C 986 430 760 606 500 606 C 240 606 14 430 14 190 Z', fill: 'url(#wood)' }),
       svg('path', { d: 'M 40 14 H 960 V 188 C 960 412 746 578 500 578 C 254 578 40 412 40 188 Z', fill: 'url(#cloth)' }),
-      svg('path', { d: 'M 62 34 H 938 V 188 C 938 398 734 556 500 556 C 266 556 62 398 62 188 Z', class: 'stitch' }),
+      svg('path', { d: 'M 40 14 H 960 V 36 H 40 Z', fill: 'url(#wood)' }), svg('path', { d: 'M 40 17 H 960 V 33 H 40 Z', fill: 'url(#meander)' }), // the dealer's edge
+      svg('path', { d: 'M 40 36 H 960 M 40 14 V 188 C 40 412 254 578 500 578 C 746 578 960 412 960 188 V 14', class: 'inlay' }),
+      svg('path', { d: 'M 62 54 H 938 V 188 C 938 398 734 556 500 556 C 266 556 62 398 62 188 Z', class: 'stitch' }),
       text('arc1', 'print gold', gold), text('arc2', 'print ink', ink));
   }
 
@@ -57,7 +61,7 @@
     function badges(state) {
       const out = [], n = state.hands.length;
       state.hands.forEach((h, i) => {
-        const b = el('div', { class: `badge${i === state.active ? ' now' : ''}` }, String(h.total));
+        const b = el('div', { class: `badge${i === state.active ? ' on-turn' : ''}` }, String(h.total));
         put(b, centre(i, n) + (CARD.w + (h.cards.length - 1) * CARD.fan) / 2 + 4, ROW + CARD.h - 20); out.push(b);
       });
       const shown = state.dealer.map((c) => c.rank), b = el('div', { class: 'badge' }, String(state.dealerTotal || (shown.length ? window.Tracker.total(shown) : '')));
@@ -74,7 +78,7 @@
       if (!state) { notes.replaceChildren(); return; }
       const n = state.hands.length;
       state.hands.forEach((h, i) => {
-        const at = el('div', { class: `spot${i === state.active ? ' now' : ''}` });
+        const at = el('div', { class: `spot${i === state.active ? ' on-turn' : ''}` });
         put(at, centre(i, n) - 50, SPOT - 50);
         if (i === state.active && chances) at.append(window.Cockpit.ring('100%', chances));
         rings.append(at);

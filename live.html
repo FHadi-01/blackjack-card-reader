@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only talks to the small server on this computer (serve.js). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src blob: mediastream:; worker-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src blob: mediastream:; worker-src 'self'">
 <title>Blackjack live reader</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="play.css">
 </head>
 <body class="wide">
-<header>
+<header><div class="lintel">
   <h1>Live reader</h1>
   <fieldset class="mode">
     <legend class="hidden">Deck</legend>
@@ -20,7 +20,7 @@
     <label><input type="radio" name="mode" value="carry"><span>Deck carries over</span></label>
   </fieldset>
   <nav aria-label="Pages"><a href="/" aria-current="page">Live reader</a><a href="/practice">Practice table</a><a href="/analysis">Analysis</a><a href="/calculator">Rules and calculator</a></nav>
-</header>
+</div></header>
 
 <!-- Narrow windows only: the call stays at the top while you scroll. -->
 <p id="now" class="now" aria-hidden="true" hidden></p>
@@ -85,11 +85,14 @@
     </section>
 
     <details class="rules ipad" id="ipad">
-      <summary><h2>Let the autopilot press the buttons</h2></summary>
-      <p class="sub">This PC becomes a Bluetooth mouse for the iPad. It presses only at a table where you are alone and no tournament is running. KamaGames’ terms ban bots, so your account is at risk while you use it.</p>
+      <summary><h2>Press the iPad’s buttons from here</h2></summary>
+      <p class="sub">The mirrored picture only goes one way, so this PC also becomes a Bluetooth mouse for the iPad. Connect it once and set the aim. After that, a click in the picture taps the same place on the iPad.</p>
       <div class="controls">
         <button id="ipad-link" type="button">Connect the iPad</button>
         <button id="ipad-aim" type="button" disabled>Set the aim</button>
+      </div>
+      <p class="sub">The autopilot can also press by itself, only at a table where you are alone and no tournament is running. KamaGames’ terms ban bots, so your account is at risk while it does.</p>
+      <div class="controls">
         <label>Stop after <select id="ipad-hands"><option>10</option><option selected>25</option><option>50</option><option>100</option><option>200</option></select> hands</label>
         <label>or down <select id="ipad-loss"><option>5</option><option selected>10</option><option>25</option><option>50</option></select> bets</label>
         <button id="ipad-go" type="button" class="primary" disabled>Start pressing</button>
@@ -99,7 +102,7 @@
     </details>
   </div>
 
-  <section class="odds cockpit" id="odds" aria-label="Odds" aria-live="polite"></section>
+  <div class="temple"><section class="odds cockpit" id="odds" aria-label="Odds" aria-live="polite"></section></div>
 </main>
 
 <script src="engine.js"></script>

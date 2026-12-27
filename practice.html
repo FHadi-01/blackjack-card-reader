@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; worker-src 'self'">
 <title>Practice table</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
@@ -12,8 +12,10 @@
 </head>
 <body class="wide">
 <header>
-  <h1>Practice table</h1>
-  <nav aria-label="Pages"><a href="/">Live reader</a><a href="/practice" aria-current="page">Practice table</a><a href="/analysis">Analysis</a><a href="/calculator">Rules and calculator</a></nav>
+  <div class="lintel">
+    <h1>Practice table</h1>
+    <nav aria-label="Pages"><a href="/">Live reader</a><a href="/practice" aria-current="page">Practice table</a><a href="/analysis">Analysis</a><a href="/calculator">Rules and calculator</a></nav>
+  </div>
 </header>
 
 <main class="play">
@@ -33,7 +35,9 @@
       <div id="session" class="session"></div>
     </div>
   </section>
-  <aside id="panel" class="cockpit" aria-label="Odds"></aside>
+  <div class="temple">
+    <aside id="panel" class="cockpit" aria-label="Odds"></aside>
+  </div>
 </main>
 
 <script src="engine.js"></script>
