@@ -341,6 +341,7 @@ test('buys in again when the chips are gone, and never while the autopilot is of
     await table();
     await expect(go).toBeEnabled();
     await go.click();
+    await expect(page.locator('#ipad-status')).toContainText('0 hands'); // it really runs; until then it needs to see the table
     await windowOpen();
     await expect.poll(() => taps.filter((t) => t !== 'other'), { timeout: 30000 }).toEqual(['rebuy', 'play']);
     await expect.poll(() => taps.at(-1), { timeout: 15000 }).toBe('other'); // the next bet goes down
