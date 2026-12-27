@@ -80,7 +80,7 @@ test('aims, plays five hands by itself with an 8,000 bet, with the tournament si
       if (screen.name === 'bet' && b === 'wager') later(LAG, () => ({ lit: ['stand', 'hit', 'split', 'double'] }));
       else if (screen.name === 'bet' && b === 'stand') later(LAG, () => ({ lit: [] }));
       else if (screen.name === 'bet' && b === 'double' && screen.lit.includes('double')) later(LAG, () => ({ name: '21' })); // 7 and ace against 2
-      else if (screen.name === '21') { later(LAG + 300, () => ({ name: '19' })); later(LAG + 1900, () => ({ name: 'bet', lit: [] })); }
+      else if (screen.name === '21') { later(LAG + 300, () => ({ name: '19' })); later(LAG + 3300, () => ({ name: 'bet', lit: [] })); /* the real game shows a result for 3 to 6 seconds */ }
     };
     await show();
 
@@ -258,7 +258,8 @@ test('answers insurance from the displayed advice and saves the finished hand', 
   const browser = await pretend.open(chromium);
   try {
     const context = await browser.newContext({ viewport: { width: 1240, height: 940 } }), ipad = await context.newPage();
-    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111"><canvas id="c" width="1376" height="1032" style="width:100%"></canvas><b id="clock"></b>');
+    // Room is left below: the browser's own bar about sharing can take some height, and a button that is cut off is never pressed.
+    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><canvas id="c" width="1376" height="1032" style="position:absolute;left:60px;top:20px;width:1100px"></canvas><b id="clock" style="position:absolute;left:0;top:0;color:#444"></b>');
     await ipad.evaluate(() => { let n = 0; setInterval(() => { document.getElementById('clock').textContent = ++n; }, 250); });
     const show = (name) => ipad.evaluate(async (shot) => {
       const x = document.getElementById('c').getContext('2d'), i = new Image(), f = 0.932 / shot.k;
