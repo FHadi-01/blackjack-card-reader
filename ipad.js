@@ -9,7 +9,7 @@
 
   // picture(): { at, frame, live }. look(): { reading, state, view, wager }. advise: as for the autopilot.
   window.Ipad = function createIpad({ picture, look, advise, log = () => {} }) {
-    let link = { state: 'off', text: '' }, aim = loadJson('ipad-aim-1'), aiming = null, starting = null, note = '', shown = '', now = null, broke = '', hush = 0, running = false;
+    let link = { state: 'off', text: '' }, aim = loadJson('ipad-aim-1'), aiming = null, starting = null, note = '', shown = '', now = null, broke = '', hush = 0, running = false, asked = '';
 
     const go = (what, [x, y]) => api('/api/ipad', { do: what, x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
     // Every press goes in the log, also one that did not arrive.
@@ -180,7 +180,10 @@
       if (nextStep.hidden === left) nextStep.replaceChildren(...(left ? [el('span', {}, 'The iPad is connected. One step is left before I can press its buttons.'), el('button', { type: 'button', class: 'primary', onclick: () => startAim(true) }, 'Set the aim')] : []));
       nextStep.hidden = !left;
       $('aim-help').hidden = !aiming;
-      if (aiming) $('aim-help').replaceChildren(...(aiming.check
+      // Only when the question changes: a button replaced halfway through a click loses that click.
+      const question = !aiming ? '' : aiming.check ? 'check' : `click ${aiming.pairs.length}`, fresh = question !== asked;
+      asked = question;
+      if (aiming && fresh) $('aim-help').replaceChildren(...(aiming.check
         ? [el('span', {}, 'Look at the iPad. The pointer is visiting the four buttons: Stand, Hit, Double, Split. Is it on each one?'), el('button', { type: 'button', class: 'primary', onclick: () => { aim = aiming.check; aiming = null; store('ipad-aim-1', JSON.stringify(aim)); log('aim'); rest().catch(failAim); tell('Done. A click in this picture now taps the iPad. Keys: S stand, H hit, D double, P split.'); step(Date.now()); draw(); } }, 'Yes, use this'), el('button', { type: 'button', onclick: () => startAim() }, 'No, let me show you')]
         : [el('span', {}, `Click ${aiming.pairs.length + 1} of ${P.TARGETS.length}: find the pointer on the iPad, then click the same spot in this picture.`)]));
     }
