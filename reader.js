@@ -25,6 +25,7 @@
   const WORD = { w: 48, h: 12, unit: 1.5 }; // the words on the buttons
   const SEATS = [[-15, 655], [1015, 655]];
   const SLACK = 3;            // how far a symbol may sit from its expected place
+  const PRINT = 60;           // least contrast between a card's print and its paper
   const GOOD = 0.88, GAP = 0.06; // match needed to trust a card, and its lead over the next best
   const MIN_TABLE = 420;      // felt width in pixels below which too many cards stay unsure
 
@@ -78,8 +79,18 @@
     const width = x1 - x0 + 1, shape = (y1 + 1 - by0) / width;
     // The felt is always about 0.44 as tall as it is wide.
     if (width < W * 0.2 || width < 120 || shape < 0.36 || shape > 0.52) return null;
-    const k = width / 1000;
-    return { x: x0, y: y1 + 1 - 620 * k, k, width, small: width < MIN_TABLE };
+    const k = width / 1000, at = { x: x0, y: y1 + 1 - 620 * k, k, width, small: width < MIN_TABLE };
+    return zoomed(img, at) ? { ...at, zoom: true } : at;
+  }
+
+  // With the game's ZOOM on, the table is wider than the screen: no wooden rail beside the felt.
+  function zoomed(img, at) {
+    let wood = 0, n = 0;
+    for (let y = 240; y <= 340; y += 5) for (let x = -8; x <= -3; x++) {
+      const i = (Math.round(at.y + y * at.k) * img.width + Math.max(0, Math.round(at.x + x * at.k))) * 4;
+      n++; if (img.data[i] > img.data[i + 2] + 12 && img.data[i] > 45) wood++;
+    }
+    return wood / n < 0.4;
   }
 
   // ---------- looking at places on the table ----------
@@ -158,7 +169,7 @@
   }
   function prepare(model) {
     const ready = (list) => (list || []).map((s) => ({ label: s.label, flat: flatten(decode(s.px)) }));
-    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits), words: ready(model.words) };
+    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits), chips: ready(model.chips), words: ready(model.words) };
   }
 
   // ---------- cards ----------
@@ -183,7 +194,9 @@
     print.sort((a, b) => b[0] - a[0]);
     const core = print.slice(0, Math.ceil(n * 0.12));
     const warm = core.reduce((a, c) => a + c[1], 0) / (core.length || 1);
-    return { ink: v.sharp ? soften(ink, w, h) : ink, w, skin: skin / n, back: back / n, paper: paper / n, red: warm > 45 };
+    // How much darker the print is than the paper around it.
+    const depth = core.length ? core[core.length >> 1][0] - print[Math.floor(print.length * 0.85)][0] : 0;
+    return { ink: v.sharp ? soften(ink, w, h) : ink, w, depth, skin: skin / n, back: back / n, paper: paper / n, red: warm > 45 };
   }
   // Most samples come from small pictures. Softening a sharp one makes the two comparable.
   function soften(ink, w, h) {
@@ -209,6 +222,7 @@
     const p = cardPatch(v, row, x, RANK);
     const box = { x, y: row.top, w: last ? row.width : row.pitch, h: row.height };
     if (p.paper < 0.2) return { state: 'covered', box };
+    if (p.depth < PRINT) return { state: 'covered', box }; // pale but blank: a sleeve, not a card
     const m = match(p.ink, p.w, RANK, model.ranks);
     if (p.skin > 0.12 && m.score < GOOD) return { state: 'covered', box };
     const s = cardPatch(v, row, x, SUIT);
@@ -217,7 +231,7 @@
     const sure = m.score >= GOOD && m.lead >= GAP;
     return {
       state: sure ? 'read' : 'unsure', rank: m.label, suit: su.score > 0.7 ? su.label : null,
-      score: m.score, lead: m.lead, red: s.red, box, px: sampleOf(p, RANK), suitPx: sampleOf(s, SUIT),
+      score: m.score, lead: m.lead, suitScore: su.score, red: s.red, box, px: sampleOf(p, RANK), suitPx: sampleOf(s, SUIT),
     };
   }
 
@@ -261,14 +275,20 @@
     return cards;
   }
   function readHand(v, row, l, r, model, covered) {
-    const count = cardsIn(row, l, r), cards = readRow(v, row, l, count, model);
+    const count = Math.min(PER_ROW, cardsIn(row, l, r)), cards = readRow(v, row, l, count, model);
     const hand = { l, r: l + (count - 1) * row.pitch + row.width, cards };
     if (count < PER_ROW || covered) return hand;
+    // A second row would cover these suits, so if they show there is none.
+    if (Math.min(cards[0].suitScore || 0, cards[1].suitScore || 0) > 0.8) return hand;
     // A second row can only be told from the first by its lower part, which sticks out below.
     const s = row.scale, low = { ...row, top: row.top + SECOND.y * s }, l2 = l + SECOND.x * s, from = l2 - 6;
     const run = runs(paperColumns(v, low, from, from + 6 * row.pitch + row.width, [12, 8, 4, 2, 0.5, -0.5, -1.5].map((d) => row.height - d * s)), from, 6, row.width - 14)[0];
     if (!run || run.l > l2 + 12) return hand;
     const more = readRow(v, low, l2, cardsIn(row, l2, run.r), model);
+    // The dealer's pale sleeve crosses this place too, but it has no card printed on it.
+    const printed = (c) => c.state === 'read' || (c.state === 'unsure' && (c.score > 0.7 || !model.ranks.length));
+    while (more.length && !printed(more[more.length - 1])) more.pop();
+    if (!more.length || !printed(more[0])) return hand;
     // It hides the suits of the cards behind it.
     const end = l2 + (more.length - 1) * row.pitch + row.width;
     for (const c of cards) if (c.suit && c.box.x < end) c.suit = null;
@@ -369,6 +389,8 @@
     }
     return { label, score };
   }
+  // The chips as a number, or null when any digit is unclear.
+  const balanceValue = (b) => (b && b.score >= 0.55 && /^[1-9]\d{0,11}$|^0$/.test(b.text) ? Number(b.text) : null);
   // '8/18' -> 18, '20' -> 20, anything unclear -> null
   function badgeTotal(b) {
     if (!b || b.score < 0.75) return null;
@@ -376,6 +398,50 @@
     if (!m || (m[1] && Number(m[1]) + 10 !== Number(m[2]))) return null;
     const t = Number(m[2]);
     return t >= 1 && t <= 31 ? t : null;
+  }
+
+  // ---------- the player's chips ----------
+
+  // The number under the player's picture. It is centred, with a chip sign in front that is not part of it.
+  const PURSE = { x: 390, y: 880, w: 220, h: 27, middle: 1000, sign: 18, digit: 11.5 };
+  function readBalance(v, model) {
+    const { x: X, y: Y, w: W, h: H } = PURSE, g = v.grid(X, Y, W, H, 1), lows = new Float32Array(W * H);
+    for (let i = 0; i < lows.length; i++) lows[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
+    const order = Float32Array.from(lows).sort(), floor = order[order.length >> 1], peak = order[Math.floor(order.length * 0.985)];
+    if (peak < 150 || peak - floor < 70) return null;
+    const white = new Uint8Array(W * H), stack = [];
+    let parts = [];
+    for (let i = 0; i < lows.length; i++) white[i] = lows[i] > floor + (peak - floor) * 0.56 ? 1 : 0;
+    for (let s = 0; s < white.length; s++) {
+      if (white[s] !== 1) continue;
+      let xa = W, xb = 0, ya = H, yb = 0;
+      stack.push(s); white[s] = 2;
+      while (stack.length) {
+        const p = stack.pop(), x = p % W, y = (p - x) / W;
+        xa = Math.min(xa, x); xb = Math.max(xb, x); ya = Math.min(ya, y); yb = Math.max(yb, y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const c = x + dx, q = y + dy, i = q * W + c;
+          if (c >= 0 && c < W && q >= 0 && q < H && white[i] === 1) { white[i] = 2; stack.push(i); }
+        }
+      }
+      if (yb - ya >= 11 && yb - ya <= 18 && ya > 0 && yb < H - 1 && xa > 0 && xb < W - 1) parts.push({ xa, xb, ya, yb });
+    }
+    if (!parts.length) return null;
+    const right = Math.max(...parts.map((p) => p.xb)), first = PURSE.middle - 2 * X - right + PURSE.sign;
+    parts = parts.filter((p) => (p.xa + p.xb) / 2 > first).sort((a, b) => a.xa - b.xa);
+    let text = '', score = 1, end = null;
+    const cells = [];
+    for (const p of parts) {
+      // Digits that touch, or that a bright seam in the chair joins, are cut apart.
+      const tall = p.yb - p.ya + 1, all = p.xb - p.xa + 1, n = Math.max(1, Math.round(all / (PURSE.digit + 1))), wide = Math.min(all / n, n > 1 ? PURSE.digit : all);
+      if (end !== null && p.xa - end > 12) return null; // a digit is missing in between
+      end = p.xb;
+      for (let k = 0; k < n; k++) {
+        const px = digitCell(v, X + p.xa + (n > 1 ? (k * (all - wide)) / (n - 1) : 0), Y + p.ya, wide, tall, floor, peak), m = bestDigit(px, wide / tall, model.chips);
+        text += m.label === null ? '?' : m.label; score = Math.min(score, m.score); cells.push({ px: encode(px), wide, tall });
+      }
+    }
+    return { text, score, cells };
   }
 
   // ---------- whose turn it is ----------
@@ -507,10 +573,11 @@
     out.tray = backs / seen;
     out.alone = SEATS.every(([x, y]) => seatFree(v, x, y));
     out.contest = readContest(img, at, v);
+    out.balance = readBalance(v, model);
     return out;
   }
 
-  const api = { locate, read, prepare, badgeTotal, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BUTTON_SIZE, SPOT, wordAt, wordPatch };
+  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Reader = api;
 })(typeof self !== 'undefined' ? self : this);

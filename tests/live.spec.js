@@ -78,6 +78,84 @@ test('reads a hand of five cards on two rows', async ({ page }) => {
   await expect(page.locator('.call')).toHaveText('Stand');
 });
 
+// A round as the live reader saves it.
+const round = (i, net, more = {}) => ({
+  id: `r${i}`, session: 'before', source: 'live', deck: 'carry', start: Date.UTC(2026, 11, 26, 20, i), split: false, up: '4', emptyTray: false, complete: true, problems: [], moves: [], edge: -0.005, count: 0,
+  hands: [{ cards: ['Js', 'Qc'], total: 20, result: net > 0 ? 'won' : net < 0 ? 'lost' : 'draw', doubled: Math.abs(net) === 2, net }], dealer: { cards: ['4d', 'Ks', '5s'], total: 19 }, ...more,
+});
+const chips = (net, bet, balance) => ({ bet, profit: net * bet, balance });
+const saved = (...rounds) => fs.writeFileSync(site.file('rounds.jsonl'), rounds.map((r) => `${JSON.stringify(r)}\n`).join(''));
+
+test('says how to fix it when the game is zoomed in', async ({ page }) => {
+  site.watch(page);
+  await page.goto(site.url);
+  // Zoomed in, the felt runs off both sides of the iPad's screen.
+  const src = pretend.picture('28');
+  const cut = await page.evaluate(async (from) => {
+    const img = new Image(); img.src = from; await img.decode();
+    const c = document.createElement('canvas'); c.width = 1100; c.height = 825;
+    // The table of this picture is 542 pixels wide, from 129. Shown so big that both ends fall off.
+    c.getContext('2d').drawImage(img, 150, 0, 500, 375, 0, 0, 1100, 825);
+    return c.toDataURL('image/png').split(',')[1];
+  }, src);
+  await page.locator('#file').setInputFiles({ name: 'zoomed.png', mimeType: 'image/png', buffer: Buffer.from(cut, 'base64') });
+  await expect(page.locator('#status')).toContainText('Untick ZOOM at the bottom left of the game');
+  await expect(page.locator('.call')).toHaveText('Untick ZOOM');
+  await expect(page.locator('#odds .sub')).toHaveText('The game’s Zoom is on. Untick ZOOM at the bottom left of the game, so I can read the cards.');
+  await expect(page.locator('#hud .say')).toHaveCount(0);
+  await expect(page.locator('#table .row')).toHaveCount(0);
+});
+
+test('the advice stays in view while you scroll', async ({ page }) => {
+  site.watch(page);
+  saved(...Array.from({ length: 15 }, (_, i) => round(i, i % 2 ? 1 : -1)));
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await page.goto(site.url);
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(15);
+  await page.locator('#file').setInputFiles(path.join(SCREENS, '25.png'));
+  await expect(page.locator('.call')).toHaveText('Hit');
+  await expect(page.locator('#now')).toBeHidden();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator('#rounds tbody tr').last()).toBeInViewport();
+  await expect(page.locator('.call')).toBeInViewport();
+  await expect(page.locator('.move.best')).toBeInViewport();
+  // A narrow window has no room for that, so one line stays at the top.
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator('#now')).toBeInViewport();
+  await expect(page.locator('#now')).toHaveText(/^HitWin \d+\.\d%Draw \d+\.\d%Lose \d+\.\d%$/);
+  expect(await site.sideways(page)).toBeLessThanOrEqual(0);
+});
+
+test('adds up profit and loss in chips', async ({ page }) => {
+  site.watch(page);
+  // The third round was saved again once its chips were known; the last one's bet was never seen.
+  saved(round(0, -1, chips(-1, 5000, 45000)), round(1, 2, chips(2, 5000, 55000)), round(2, 1), round(2, 1, chips(1, 8000, 63000)), round(3, -1));
+  await page.goto(site.url);
+  await expect(page.locator('#profit')).toHaveText('0'); // nothing played in this session yet
+  const money = page.locator('#money');
+  await expect(money).toContainText('All time+13,000 chips');
+  await expect(money).toContainText('Average per round+4,333');
+  await expect(money).toContainText('Best round+10,000');
+  await expect(money).toContainText('Worst round−5,000');
+  await expect(money).toContainText('Chips now63,000');
+  await expect(money).toContainText('1 round is not in these totals, because I could not see the bet in chips. In bets it comes to −1.0 bet.');
+  await expect(money.locator('.chart .up')).toHaveCount(2);
+  await expect(money.locator('.chart .down')).toHaveCount(1);
+  await money.locator('.chart').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.tip')).toContainText('+10,000');
+  await expect(page.locator('.tip')).toContainText('+5,000running total');
+  await money.getByText('Show the numbers').click();
+  await expect(money.locator('tbody tr').first()).toContainText('8,000+8,000+13,000');
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(4);
+  await expect(page.locator('#rounds tbody tr').first().locator('td').nth(5)).toHaveText('−1.0 bet');
+  await expect(page.locator('#rounds tbody tr').nth(1).locator('td').nth(4)).toHaveText('8,000');
+  await page.goto(`${site.url}analysis?source=live`);
+  await expect(page.locator('#report')).toContainText('+13,000 chips over 3 rounds. 1 round is left out');
+  await expect(page.locator('#total')).toHaveText('+1.0 bets'); // every round counts as one bet here
+});
+
 test('fits a narrow window', async ({ page }) => {
   site.watch(page);
   await page.setViewportSize({ width: 360, height: 740 });
@@ -125,13 +203,63 @@ test('follows whole hands through live screen capture and saves them', async () 
     await expect(page.locator('.call')).toHaveText('Won');
     await show('19', true);
     await expect(page.locator('#rounds tbody tr')).toHaveCount(2);
+    // Every card of both hands is counted: 2 6 6 + dealer, and 7 A + dealer.
+    const cards = site.lines('rounds.jsonl').flatMap((r) => [...r.hands[0].cards, ...r.dealer.cards]).length;
+    await expect(page.locator('#count dd').first()).toHaveText(`${cards} of 312`);
+    await expect(page.locator('#count dd').nth(1)).toHaveText(String(312 - cards));
+    await page.getByRole('button', { name: 'Start counting again' }).click();
+    await expect(page.locator('#count dd').first()).toHaveText('0 of 312');
+    await page.getByText('Reshuffled every hand', { exact: true }).click();
+    await expect(page.locator('#count')).toContainText('so the count does not change the advice');
 
-    const saved = site.lines('rounds.jsonl');
-    expect(saved.map((r) => [r.hands[0].cards.join(' '), r.hands[0].net, r.dealer.total, r.complete])).toEqual([['2h 6c 6d', -2, 20, true], ['7c As', 1, 23, true]]);
-    expect(saved.every((r) => r.source === 'live' && Math.abs(r.edge) < 0.02)).toBe(true);
+    const lines = site.lines('rounds.jsonl');
+    expect(lines.map((r) => [r.hands[0].cards.join(' '), r.hands[0].net, r.dealer.total, r.complete])).toEqual([['2h 6c 6d', -2, 20, true], ['7c As', 1, 23, true]]);
+    expect(lines.every((r) => r.source === 'live' && Math.abs(r.edge) < 0.02)).toBe(true);
     expect(fs.readdirSync(site.file('pictures')).length).toBe(4);
     await page.reload();
     await expect(page.locator('#rounds tbody tr')).toHaveCount(2);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+  } finally { await browser.close(); }
+});
+
+test('reads the chips on screen and works out the bet, the profit and the card count', async () => {
+  test.setTimeout(90000);
+  const browser = await pretend.open(chromium), strip = JSON.parse(fs.readFileSync(path.join(SCREENS, 'balances.json'), 'utf8'));
+  try {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    const ipad = await context.newPage();
+    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><img style="width:1150px;margin:20px"></body>');
+    // Shows a screenshot with this many chips under the player's picture, with or without the cards.
+    const show = (n, chipsShown, hideCards = false) => ipad.evaluate(async ([src, numbers, row, hide, high, k0]) => {
+      const load = async (s) => { const i = new Image(); i.src = s; await i.decode(); return i; };
+      const pic = await load(src), strips = await load(numbers), c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = 1600; c.height = 1200; x.drawImage(pic, 0, 0, 1600, 1200);
+      const k = 1.084, at = [258, 15.9]; // where the table lies in these screenshots
+      if (hide) { x.fillStyle = 'rgb(25,118,170)'; x.fillRect(640, 342, 420, 330); }
+      x.drawImage(strips, 0, row * high, strips.width, high, at[0] + 390 * k, at[1] + 880 * k, (strips.width * k) / k0, (high * k) / k0);
+      const img = document.querySelector('img'); img.src = c.toDataURL(); await img.decode();
+    }, [pretend.picture(n), pretend.picture('balances'), strip.rows.indexOf(String(chipsShown)), hideCards, strip.height, strip.k]);
+    await show('39', 27500, true);
+    const page = await context.newPage();
+    site.watch(page);
+    await page.goto(site.url);
+    await pretend.choose(expect, page, ipad);
+    await page.waitForTimeout(1200);
+    await show('39', 19500); // the bet is taken: 8,000
+    await expect(page.locator('.call')).toHaveText('No insurance');
+    await page.waitForTimeout(1000);
+    await show('40', 19500);
+    await expect(page.locator('.call')).toHaveText('Lost');
+    await page.waitForTimeout(800);
+    await show('40', 19500, true);
+    await expect(page.locator('#rounds tbody tr')).toHaveCount(1);
+    await expect(page.locator('#profit')).toHaveText('−8,000');
+    await expect(page.locator('#rounds tbody td').nth(4)).toHaveText('8,000');
+    await expect(page.locator('#rounds tbody td').nth(5)).toHaveText('−8,000');
+    await expect(page.locator('#odds')).toContainText('You lost 8,000 chips.');
+    await expect(page.locator('#money')).toContainText('Chips now19,500');
+    await expect(page.locator('#count dd').first()).toHaveText('4 of 312');
+    expect(site.lines('rounds.jsonl').map((r) => [r.bet, r.profit, r.balance]).pop()).toEqual([8000, -8000, 19500]);
+    if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2, fullPage: true });
   } finally { await browser.close(); }
 });

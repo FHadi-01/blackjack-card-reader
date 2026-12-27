@@ -1,4 +1,4 @@
-/* Two chart kinds for the statistics: a line through time, and bars against what is expected. */
+/* Chart kinds for the statistics: a line through time, bars against what is expected, and a column for each round. */
 (function () {
   'use strict';
   const { el, svg } = window.Shared;
@@ -103,5 +103,48 @@
       numbers(['', 'You', ...(marked ? ['Expected'] : []), ...(ranged ? ['Could be'] : []), unit[0].toUpperCase() + unit.slice(1)],
         rows.map((r) => [r.name, r.value === null || !r.n ? '–' : format(r.value), ...(marked ? [r.expected === null || r.expected === undefined ? '–' : format(r.expected)] : []), ...(ranged ? [r.range && r.n ? `${format(r.range[0])} to ${format(r.range[1])}` : '–'] : []), short(r.n)])));
   }
-  window.Charts = { line, bars };
+
+  // Chips with a plus or minus sign: +5,000 or −2,500.
+  const chips = (x) => (x < 0 ? '−' : x > 0 ? '+' : '') + Math.abs(x).toLocaleString('en-US');
+
+  /*
+   * points: [{ name, value, rows }], oldest first; `rows` are the lines of the tooltip. A column goes up
+   * from the zero line for a win and down for a loss. `head` and `table` fill "Show the numbers".
+   */
+  function columns(points, { label, format, head, table, height = 210 }) {
+    const hold = el('div', {}, posts(points, { label, format, height }, 720));
+    let wide = 0;
+    new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w && w !== wide) { wide = w; hold.replaceChildren(posts(points, { label, format, height }, w)); } }).observe(hold);
+    return el('figure', {}, el('div', { class: 'keys-row' }, el('span', { class: 'k-won box' }, 'Up: won'), el('span', { class: 'k-lost box' }, 'Down: lost')), hold, numbers(head, table));
+  }
+  function posts(points, { label, format, height }, W) {
+    const H = height, L = 58, R = 6, T = 10, B = 24, n = points.length;
+    const top = Math.max(0, ...points.map((p) => p.value)), low = Math.min(0, ...points.map((p) => p.value)), span = top - low || 1;
+    const y = (v) => T + ((H - T - B) * (top + (top === low ? 1 : 0) - v)) / span;
+    const slot = Math.min(28, (W - L - R) / n), wide = Math.max(1, Math.min(22, slot - 2)), x = (k) => L + slot * k + (slot - wide) / 2;
+    const shade = svg('rect', { class: 'shade', y: T, height: H - T - B, width: slot, visibility: 'hidden' });
+    const column = (p, k) => {
+      if (!p.value) return svg('rect', { class: 'even', x: x(k), y: y(0) - 1.5, width: wide, height: 3 });
+      const a = y(0), b = y(p.value), up = b < a, r = Math.min(4, wide / 2, Math.abs(a - b)), s = up ? 1 : -1; // rounded at the far end only
+      return svg('path', { class: up ? 'up' : 'down', d: `M${x(k)} ${a}V${b + s * r}Q${x(k)} ${b} ${x(k) + r} ${b}H${x(k) + wide - r}Q${x(k) + wide} ${b} ${x(k) + wide} ${b + s * r}V${a}Z` });
+    };
+    const ends = n > 1 && slot * n > 130 ? [[0, 'start'], [n - 1, 'end']] : [[0, 'start']];
+    const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': label, tabindex: 0 }, shade,
+      ticks(low, top === low ? 1 : top, 4).map((v) => [svg('line', { class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }), svg('text', { class: 'axis', x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, short(v))]).flat(),
+      points.map(column), svg('line', { class: 'zero', x1: L, x2: W - R, y1: y(0), y2: y(0) }),
+      ends.map(([k, anchor]) => svg('text', { class: 'axis', x: k ? L + slot * n : L, y: H - 6, 'text-anchor': anchor }, points[k].name)));
+    let here = n - 1;
+    const tell = (px, py) => {
+      const p = points[here], box = g.getBoundingClientRect();
+      shade.setAttribute('x', L + slot * here); shade.setAttribute('visibility', 'visible');
+      showTip(px === null ? box.left + ((x(here) + wide / 2) * box.width) / W : px, py === null ? box.top + (y(Math.max(0, p.value)) * box.height) / H : py, p.name, [[p.value < 0 ? 'k-lost' : p.value > 0 ? 'k-won' : 'k-none', format(p.value), 'this round'], ...p.rows]);
+    };
+    const leave = () => { shade.setAttribute('visibility', 'hidden'); hideTip(); };
+    g.addEventListener('pointermove', (e) => { const box = g.getBoundingClientRect(); here = Math.max(0, Math.min(n - 1, Math.floor((((e.clientX - box.left) * W) / box.width - L) / slot))); tell(e.clientX, e.clientY); });
+    g.addEventListener('pointerleave', leave); g.addEventListener('blur', leave);
+    g.addEventListener('focus', () => { if (g.matches(':focus-visible')) tell(null, null); });
+    g.addEventListener('keydown', (e) => { const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!s) return; here = Math.max(0, Math.min(n - 1, here + s)); tell(null, null); e.preventDefault(); });
+    return g;
+  }
+  window.Charts = { line, bars, columns, chips };
 })();

@@ -65,7 +65,8 @@
   function analyse(records, ref) {
     const all = records.filter((r) => r && Array.isArray(r.hands) && r.hands.length);
     const done = all.filter(settled), moves = all.flatMap((r) => (r.moves || []).filter((m) => !m.unsure));
-    const bet = (r) => r.bet || 1;
+    // Practice bets are counted in bets. A live record's bet is in chips, so there every round counts as one.
+    const bet = (r) => (r.source === 'live' ? 1 : r.bet || 1);
     const edgeOf = (r) => (typeof r.edge === 'number' ? r.edge : ref ? ref.mean : 0);
     const spread = ref ? ref.spread : 1.15;
 

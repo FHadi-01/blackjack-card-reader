@@ -42,8 +42,14 @@ function samples(name, label) {
   return out;
 }
 
+// The digits of the player's chips. The amounts are made up from real digits, so nobody's balance is in here.
+function balances(name = 'balances') {
+  const about = JSON.parse(fs.readFileSync(path.join(DIR, 'balances.json'), 'utf8')), img = readPng(path.join(DIR, `${name}.png`)), part = name === 'balances' ? 1 : about.small, k = about.k * part;
+  return about.rows.map((text, i) => ({ text, view: R.view(img, { x: -390 * k, y: i * about.height * part - 880 * k, k }) }));
+}
+
 // Cut out once per run: the test builds a model without each screenshot in turn.
-const cut = {}, words = [];
+const cut = {}, words = [], chips = [];
 function build(skip) {
   const labels = JSON.parse(fs.readFileSync(path.join(DIR, 'labels.json'), 'utf8'));
   const extra = JSON.parse(fs.readFileSync(path.join(DIR, 'extra.json'), 'utf8'));
@@ -57,10 +63,15 @@ function build(skip) {
     const img = readPng(path.join(DIR, `${name}.png`)), v = R.view(img, R.locate(img));
     return { label, px: R.encode(Uint8Array.from(R.wordPatch(v, R.wordAt(v, ...R.BUTTONS[button])))), from: name };
   }));
-  model.words = words;
+  if (!chips.length) chips.push(...balances().flatMap(({ text, view }) => {
+    const b = R.readBalance(view, BLANK);
+    if (!b || b.cells.length !== text.length) throw new Error(`balances: expected ${text}`);
+    return b.cells.map((c, i) => ({ label: text[i], px: c.px, from: 'balances' }));
+  }));
+  model.words = words; model.chips = chips;
   return model;
 }
-module.exports = { build, DIR };
+module.exports = { build, balances, DIR };
 
 if (require.main === module) {
   const m = build();
@@ -76,5 +87,5 @@ ${text.replace(/^/gm, '  ')}
 })(typeof self !== 'undefined' ? self : this);
 `);
   const known = [...new Set(m.ranks.map((s) => s.label))];
-  console.log(`${m.ranks.length} rank samples (${known.join(' ')}), ${m.suits.length} suits, ${m.digits.length} digits`);
+  console.log(`${m.ranks.length} rank samples (${known.join(' ')}), ${m.suits.length} suits, ${m.digits.length} digits, ${m.chips.length} chip digits`);
 }

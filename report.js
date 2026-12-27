@@ -3,7 +3,7 @@
   'use strict';
   const S = window.Analysis, T = window.Tracker;
   const { el, store, load, rules, api, sign, pct, count, plural, face, reference, download, spreadsheet, MOVES, RESULTS } = window.Shared;
-  const { line, bars } = window.Charts, $ = (id) => document.getElementById(id);
+  const { line, bars, columns, chips } = window.Charts, $ = (id) => document.getElementById(id);
   const data = { live: [], practice: [] };
   let ref = null, shown = [];
   const bets = (x) => sign(x, 1), avg = (x) => sign(x, 3);
@@ -45,6 +45,18 @@
     return section('Does the deck carry over?', text);
   }
 
+  // Real chips, for the rounds whose bet could be read. Bets above count every round the same.
+  function money(list) {
+    const m = T.money(list), size = (p) => (p.bet === null ? '–' : count(p.bet)), when = (p) => new Date(p.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (!m.known) return section('Profit and loss in chips', 'Nothing counted in chips yet. The live reader works out each bet from the number under your picture in the game.');
+    const recent = m.path.slice(-60);
+    return section('Profit and loss in chips', `${chips(m.total)} chips over ${plural(m.known, 'round')}.${m.unknown ? ` ${plural(m.unknown, 'round')} ${m.unknown === 1 ? 'is' : 'are'} left out, because the bet could not be read.` : ''}${m.known > recent.length ? ` The chart shows the last ${recent.length}.` : ''}`,
+      el('dl', { class: 'stats' }, fact('Average per round', chips(Math.round(m.total / m.known))), fact('Best round', chips(m.best.profit)), fact('Worst round', chips(m.worst.profit)), fact('Bet in total', count(m.staked))),
+      columns(recent.map((p) => ({ name: when(p), value: p.profit, rows: [['k-none', size(p), 'bet'], ['k-none', chips(p.total), 'running total']] })), {
+        label: `Profit of the last ${plural(recent.length, 'round')} in chips`, format: chips, head: ['Round at', 'Bet', 'Profit', 'Running total'], table: recent.slice().reverse().map((p) => [when(p), size(p), chips(p.profit), chips(p.total)]),
+      }));
+  }
+
   function draw() {
     shown = chosen();
     const live = $('source').value === 'live';
@@ -62,6 +74,7 @@
     $('report').replaceChildren(...[
       lead(a),
       section('Result over time', 'In bets. The shaded area is where luck alone keeps 95 of 100 players.', line(S.thin(a.path, 500), { label: `Result over ${a.settled} hands, finishing at ${bets(a.total)} bets`, format: bets, height: 320 })),
+      live ? money(shown) : null,
       el('div', { class: 'two' },
         section('How your hands ended', null, bars(a.results.map((r) => share(r, RESULTS[r.id])), { label: 'Share of hands by result', format: (v) => pct(v) })),
         section('Where the dealer finished', 'Only hands the dealer had to finish.', bars(a.dealer.map((r) => share(r, { bust: 'Bust', blackjack: 'Blackjack' }[r.id] || r.id)), { label: 'Share of dealer results', format: (v) => pct(v) }))),
@@ -79,7 +92,7 @@
           section('How far to trust this', `Luck moves one hand by about ${ref.spread.toFixed(2)} bets, while the average edge is only ${sign(100 * a.edge, 2)}%. It takes about ${count(need)} hands before an edge that small shows through luck.${live ? ` ${count(a.clean)} of ${plural(a.rounds, 'hand')} here were read completely.` : ''}`))),
       section('Latest hands', null, table(['Time', 'Your cards', 'Dealer', 'Result', 'Bets', 'Edge before', 'Notes'], shown.slice(-60).reverse().map((r) => [
         new Date(r.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), r.hands.map((h) => `${h.cards.map(face).join(' ')} (${h.total || '?'})`).join(' / '), `${r.dealer.cards.map(face).join(' ')} (${r.dealer.total || '?'})`,
-        r.hands.map((h) => `${RESULTS[h.result] || 'Unknown'}${h.doubled ? ', doubled' : ''}`).join(' / '), bets(S.net(r) * (r.bet || 1)), typeof r.edge === 'number' ? `${sign(100 * r.edge, 2)}%` : '–',
+        r.hands.map((h) => `${RESULTS[h.result] || 'Unknown'}${h.doubled ? ', doubled' : ''}`).join(' / '), bets(S.net(r) * (r.source === 'live' ? 1 : r.bet || 1)), typeof r.edge === 'number' ? `${sign(100 * r.edge, 2)}%` : '–',
         [...(r.problems || []), ...(r.moves || []).filter((m) => m.cost > 1e-9 && !m.unsure).map((m) => `${m.hand.join(' ')} against ${m.up}: ${m.best} was better`)].join('; ')]))),
     ].filter(Boolean));
   }
@@ -92,7 +105,7 @@
     await api('/api/clear-practice', {}); data.practice = []; draw();
   });
   Promise.all([api('/api/rounds'), api('/api/practice'), reference(rules())]).then(([a, b, r]) => {
-    data.live = a; data.practice = b; ref = r;
+    data.live = T.latest(a); data.practice = b; ref = r;
     if (!ask && !load('analysis-source') && !a.length && b.length) $('source').value = 'practice';
     draw();
   }).catch((e) => { $('status').textContent = `Could not load your hands: ${e.message}. Start the page with “Start live reader”.`; $('status').className = 'status bad'; });

@@ -80,6 +80,7 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
     await page.goto(site.url);
     await pretend.choose(expect, page, ipad);
     const go = page.getByRole('button', { name: 'Start pressing' });
+    await page.getByText('Let the autopilot press the buttons').click();
     await expect(go).toBeDisabled();
     await page.getByRole('button', { name: 'Connect the iPad' }).click();
     await page.getByRole('button', { name: 'Set the aim' }).click();

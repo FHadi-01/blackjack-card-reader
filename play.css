@@ -1,5 +1,5 @@
 /* Practice table, odds panel, overlay on the live picture, and the analysis page. */
-:root { --mine: #3987e5; --panel: #102c42; }
+:root { --mine: #3987e5; --down: #e8775c; --panel: #102c42; }
 body.wide { max-width: 1440px; }
 header nav { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-left: auto; }
 header nav a { color: var(--mist); text-decoration: none; padding: 10px 0; border-bottom: 2px solid transparent; }
@@ -144,11 +144,13 @@ figure { margin: 0; }
 .chart .grid { stroke: #2b526f; } .chart .zero { stroke: #6f93ad; }
 .chart .axis { fill: var(--mist); font-size: 12px; font-variant-numeric: tabular-nums; } .chart .end { fill: var(--ivory); font-size: 13px; font-weight: 700; } .chart .end.quiet { fill: var(--mist); font-weight: 400; }
 .chart .mine { fill: none; stroke: var(--mine); stroke-width: 2; stroke-linejoin: round; } .chart .expected { fill: none; stroke: var(--ivory); stroke-width: 1.5; stroke-dasharray: 6 4; }
-.chart .band { fill: #c3d4e1; fill-opacity: .1; } .chart .cross { stroke: var(--mist); } .chart .dot { fill: var(--mine); stroke: var(--baize); stroke-width: 2; }
+.chart .band { fill: #c3d4e1; fill-opacity: .1; } .chart .up { fill: var(--mine); } .chart .down { fill: var(--down); } .chart .even { fill: var(--mist); } .chart .shade { fill: #c3d4e1; fill-opacity: .12; }
+.chart .cross { stroke: var(--mist); } .chart .dot { fill: var(--mine); stroke: var(--baize); stroke-width: 2; }
 .keys-row { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 8px; color: var(--mist); font-size: .88rem; }
 .keys-row span::before { content: ""; display: inline-block; margin-right: 7px; vertical-align: middle; }
 .keys-row .line::before { width: 18px; height: 0; border-top: 2px solid var(--mine); } .keys-row .k-exp.line::before { border-top: 2px dashed var(--ivory); }
 .keys-row .box::before { width: 12px; height: 12px; border-radius: 3px; background: var(--mine); } .keys-row .k-band::before { background: #c3d4e140; }
+.keys-row .k-won::before { background: var(--mine); } .keys-row .k-lost::before { background: var(--down); }
 .keys-row .pin::before { width: 3px; height: 14px; background: var(--ivory); }
 .bar-line { display: grid; grid-template-columns: 116px 1fr 64px; align-items: center; gap: 12px; min-height: 30px; }
 .bars.tight .bar-line { grid-template-columns: 34px 1fr 64px; }
@@ -164,6 +166,6 @@ figure { margin: 0; }
 .report .rounds td { font-variant-numeric: tabular-nums; } .report .rounds td:last-child { white-space: normal; }
 .tip { position: fixed; z-index: 9; padding: 9px 12px; border-radius: 6px; background: #081a29; border: 1px solid var(--line); font-size: .9rem; pointer-events: none; }
 .tip-title { color: var(--mist); } .tip-row { display: flex; align-items: center; gap: 8px; } .tip-row span { color: var(--mist); }
-.tip-row i { width: 14px; height: 0; border-top: 2px solid transparent; } .tip-row .k-mine { border-color: var(--mine); } .tip-row .k-exp { border-color: var(--ivory); } .tip-row .k-band { border-color: #c3d4e180; }
+.tip-row i { width: 14px; height: 0; border-top: 2px solid transparent; } .tip-row .k-mine { border-color: var(--mine); } .tip-row .k-exp { border-color: var(--ivory); } .tip-row .k-won { border-color: var(--mine); } .tip-row .k-lost { border-color: var(--down); } .tip-row .k-band { border-color: #c3d4e180; }
 
 @media (prefers-reduced-motion: reduce) { .stage *, .halo, .result, .cursor { animation: none !important; transition: none !important; } }

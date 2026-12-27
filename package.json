@@ -5,7 +5,7 @@
   "description": "Blackjack win-chance calculator and live table reader that run locally in a browser.",
   "scripts": {
     "lint": "eslint .",
-    "test": "node --test tests/engine.test.js tests/reader.test.js tests/play.test.js tests/presser.test.js tests/serve.test.js",
+    "test": "node --test tests/engine.test.js tests/reader.test.js tests/tracker.test.js tests/play.test.js tests/presser.test.js tests/serve.test.js",
     "test:page": "playwright test",
     "simulate": "node simulate.js",
     "simulate:quick": "node simulate.js --quick",

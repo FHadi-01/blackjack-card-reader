@@ -2,10 +2,12 @@
 (function () {
   'use strict';
   const B = window.Blackjack, R = window.Reader, T = window.Tracker, O = window.Odds, C = window.Cockpit;
-  const { el, store, load, rules, api, sign, stamp, download, spreadsheet, SUITS, RESULTS, MOVES: NAMES } = window.Shared;
+  const { el, store, load, rules, api, sign, count: whole, plural, stamp, download, spreadsheet, SUITS, RESULTS, MOVES: NAMES } = window.Shared;
+  const { columns, chips } = window.Charts;
   const $ = (id) => document.getElementById(id);
   const MAX_WIDTH = 1600;   // larger pictures are shrunk first; the cards stay sharp enough
   const session = new Date().toISOString();
+  const ZOOM = 'The game’s Zoom is on. Untick ZOOM at the bottom left of the game, so I can read the cards.';
 
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true;
@@ -13,14 +15,19 @@
   const view = $('view'), vctx = view.getContext('2d');
 
   let model = { ranks: [], suits: [], digits: [] }, taught = 0;
-  let rounds = [], seen = [], mode = 'fresh';
+  let rounds = [], mode = 'carry';
+  // The card count: ranks seen since it started, how many cards went by unseen, and whether the
+  // discard tray was empty then (null: not known yet).
+  let seen = [], unseen = 0, fromShuffle = null, since = Date.now();
+  const purse = T.createPurse();
+  let balance = null, calm = 0, chipsNow = null;
   let stream = null, still = null, at = null, reading = null, state = null;
   let last = null;          // the finished hand still on show
   let choosing = null;      // card the player is naming
   let shown = '', trouble = '';
   let pics = {};
 
-  mode = load('live-mode') === 'carry' ? 'carry' : 'fresh';
+  mode = load('live-mode') === 'fresh' ? 'fresh' : 'carry';
   for (const [k, usual] of [['pictures', true], ['point', true], ['speak', false]]) $(k).checked = load(`live-${k}`) ? load(`live-${k}`) === 'yes' : usual;
 
   // Saving problems must be visible, or hours of play could be lost quietly.
@@ -32,24 +39,61 @@
   const tracker = T.createTracker({ badgeTotal: R.badgeTotal, finish: finished });
 
   // Cards out of the deck before this hand. An empty discard tray means it was just shuffled.
-  const gone = (tray) => (mode === 'carry' && !(tray !== null && tray < T.EMPTY_TRAY) ? seen : []);
+  const shuffled = (tray) => tray !== null && tray < T.EMPTY_TRAY;
+  const gone = (tray) => (mode === 'carry' && !shuffled(tray) ? seen : []);
+
+  // Your edge before a hand. Slow to work out, so once for each deck.
+  const edges = new Map();
+  const deckKey = (ranks) => JSON.stringify([without(ranks), rules()]);
+  function edgeWith(ranks) {
+    const key = deckKey(ranks);
+    if (!edges.has(key)) { if (edges.size > 60) edges.clear(); edges.set(key, O.preDeal(B, rules(), without(ranks))); }
+    return edges.get(key);
+  }
+
+  // Cards a finished hand took out of the deck: the ranks that were seen, and how many were not.
+  function dealt(rec) {
+    const ranks = T.allCards(rec), all = rec.hands.reduce((n, h) => n + h.cards.length, 0) + Math.max(2, rec.dealer.cards.length);
+    if (rec.up && !/^[^?]/.test(rec.dealer.cards[0] || '?')) ranks.push(rec.up); // known from its badge only
+    return { ranks, unseen: Math.max(0, all - ranks.length) };
+  }
 
   function finished(s) {
     const rec = T.settle(s);
-    if (rec.emptyTray) seen = [];
-    const used = mode === 'carry' ? seen.slice() : [];
-    const counts = without(used);
+    if (rec.emptyTray) { seen = []; unseen = 0; fromShuffle = true; since = rec.start; } else if (fromShuffle === null) fromShuffle = false;
+    const used = mode === 'carry' ? seen.slice() : [], out = dealt(rec);
     const record = {
       id: stamp(rec.start), session, source: 'live', deck: mode, ...rec, moves: T.review(B, rules(), rec, used),
-      edge: O.preDeal(B, rules(), counts), ...(mode === 'carry' ? { count: O.count(counts).real } : {}),
+      edge: edgeWith(used), ...(mode === 'carry' ? { count: O.count(without(used)).real } : {}),
     };
-    seen = seen.concat(T.allCards(rec));
+    seen = seen.concat(out.ranks); unseen += out.unseen;
+    if (!still) Object.assign(record, purse.money(record));
     last = record; choosing = null; pics = {};
     if (still) return; // a single screenshot is only a try-out
     ipad.finished(record);
     rounds.push(record);
     save('/api/rounds', record);
-    drawStats();
+    drawStats(); drawMoney();
+  }
+
+  // What a round paid is sometimes only clear once the next bet is placed. Then the round is saved
+  // again under the same id, and the last line counts.
+  function follow(now) {
+    if (still) return;
+    const b = reading ? R.balanceValue(reading.balance) : null;
+    if (b !== null) { calm = b === balance ? calm + 1 : 1; balance = b; }
+    purse.push(b, state, now);
+    let changed = false;
+    if (calm >= 3 && balance !== chipsNow) { chipsNow = balance; changed = true; }
+    for (const u of purse.updates()) {
+      const i = rounds.findIndex((x) => x.session === session && x.start === u.start);
+      if (i < 0) continue;
+      rounds[i] = { ...rounds[i], ...u };
+      if (last && last.start === u.start) last = rounds[i];
+      save('/api/rounds', rounds[i]);
+      changed = true;
+    }
+    if (changed) { drawStats(); drawMoney(); }
   }
 
   function picture(kind, s) {
@@ -79,11 +123,13 @@
     // Found anew in every picture: reading at an old place after the window moves invents cards.
     const now = R.locate(img);
     // Ignore one-pixel wobble so the readings stay steady.
-    if (!now || !at || Math.abs(now.x - at.x) > 1 || Math.abs(now.y - at.y) > 2 || Math.abs(now.width - at.width) > 2) at = now;
-    reading = at ? R.read(img, at, model) : null;
-    state = tracker.push(reading, Date.now());
-    if (state) {
-      if (last && state.start !== last.start) last = null;
+    if (!now || !at || !now.zoom !== !at.zoom || Math.abs(now.x - at.x) > 1 || Math.abs(now.y - at.y) > 2 || Math.abs(now.width - at.width) > 2) at = now;
+    const time = Date.now();
+    reading = at && !at.zoom ? R.read(img, at, model) : null; // zoomed in, every card lies somewhere else
+    state = tracker.push(reading, time);
+    follow(time);
+    if (state && last && state.start !== last.start) last = null;
+    if (state && reading) {
       if (state.up && state.hands.every((h) => h.known && h.cards.length > 1)) picture('play', state);
       if (state.hands.every((h) => h.kind)) picture('end', state);
     }
@@ -92,13 +138,13 @@
     guide();
     ipad.step(Date.now());
     const facts = JSON.stringify([state && [state.split, state.doubled, state.up, state.dealerDone, state.faceDown, state.dealerTotal, state.tray < T.EMPTY_TRAY, state.legal, state.active,
-      [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind]), state.asking, state.over], last && last.id, mode]);
+      [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind]), state.asking, state.over, state.turn], last && [last.id, last.profit], mode, blocked(), !at]);
     if (facts !== shown) { shown = facts; render(); }
   }
 
   // ---------- the autopilot, pointing instead of pressing ----------
 
-  const asView = () => (!state ? null : {
+  const asView = () => (!state || (at && at.zoom) ? null : {
     id: state.start, betting: false, turn: state.turn, legal: state.legal, active: state.active, up: state.up && state.up.rank, split: state.split,
     hands: state.hands.map((h) => ({ cards: h.cards.map((c) => c.rank), known: h.known, check: h.check })),
   });
@@ -134,7 +180,7 @@
     needs = s.checks;
     if (s.action) pointer.act(s.action);
     // For insurance the same places say No and Yes.
-    const side = want && at && state && state.asking ? insured() : null;
+    const side = want && v && at && state.asking ? insured() : null;
     if (side && asked !== state.start) { asked = state.start; pointer.say(side.take ? 'Take insurance' : 'No insurance'); }
     const show = side ? (side.take ? 'hit' : 'stand') : want && at && s.ready && s.plan && s.plan.move && s.phase === 'watching' || s.action ? s.plan.move : '';
     const chances = show && !side && v ? odds(v, s.plan.hand).d : null;
@@ -159,6 +205,7 @@
       : !stream && !still ? ['Not connected', '']
         : !still && video.readyState < 2 ? ['Connected. Waiting for the first picture.', '']
         : !at ? ['I can’t see the blue table in this picture', 'bad']
+          : at.zoom ? [ZOOM, 'bad']
           : at.small ? ['The table is too small to read well. Make the iPad window bigger.', 'bad']
             : !state ? [last ? 'Waiting for the next hand' : 'I can see the table. Waiting for a hand.', 'good']
               : ['Reading the hand', 'good'];
@@ -193,7 +240,7 @@
   function stop() {
     if (state) tracker.finish();
     if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = null; still = null; at = null; reading = null; state = null; trouble = ''; aim = '';
+    stream = null; still = null; at = null; reading = null; state = null; trouble = ''; aim = ''; shown = '';
     $('hud').replaceChildren();
     ipad.halt('The picture stopped.');
     video.srcObject = null;
@@ -287,28 +334,53 @@
   }
 
   const pct = (x) => (100 * x).toFixed(1) + '%';
-  const chips = sign;
+  const has = (x) => typeof x === 'number';
+  const bets = (x) => `${sign(x, 1)} bet${Math.abs(x) === 1 ? '' : 's'}`;
+  const netOf = (r) => r.hands.reduce((a, h) => (a === null || !has(h.net) ? null : a + h.net), 0);
   const block = (name, title, sub, tone, ...rest) => el('div', { class: 'hand' }, name ? el('p', { class: 'name' }, name) : null, el('p', { class: `call ${tone || ''}` }, title), el('p', { class: 'sub' }, sub), ...rest);
 
-  function advice(h, i) {
-    const name = state.split ? `My hand ${i + 1}` : '';
-    if (h.cards.some((c) => c.ask)) return block(name, 'Which card?', 'I can’t read one of your cards. Name it on the left.');
-    if (h.cards.length < 2) return block(name, 'Dealing', 'Waiting for your cards.');
-    if (!h.known) return block(name, 'Reading', 'Waiting for a clear view of your cards.');
-    if (h.total > 21) return block(name, 'Bust', `You have ${h.total}.`, 'lost');
-    if (h.kind) { const r = T.settle(state).hands[i].result; return block(name, RESULTS[r] || 'Hand over', `You have ${h.total}.`, r); }
-    if (state.dealerDone) return block(name, 'Dealer’s turn', `You have ${h.total}.`);
-    if (!state.up) return block(name, 'Dealer’s card?', 'Waiting to see the dealer’s face-up card or its badge.');
+  // What stops the reader from seeing the cards, and what to do about it.
+  function blocked() {
+    if (!stream && !still) return null;
+    if (at && at.zoom) return ['Untick ZOOM', ZOOM];
+    return at || state ? null : ['Where is the table?', 'I can’t see the blue table. Show the whole table in the window, and don’t minimize that window.'];
+  }
+
+  // What to say about one hand. `best` and `chances` are there once a move can be called.
+  function judge(h, i) {
+    if (h.cards.some((c) => c.ask)) return { title: 'Which card?', sub: 'I can’t read one of your cards. Name it under the picture, then I can call the move.' };
+    if (h.cards.length < 2) return { title: 'Dealing', sub: 'Waiting for your cards.' };
+    if (!h.known) return { title: 'Reading', sub: 'One of your cards is still covered. If this stays, tap its ? under the picture and name it.' };
+    if (h.total > 21) return { title: 'Bust', sub: `You have ${h.total}.`, tone: 'lost' };
+    if (h.kind) { const r = T.settle(state).hands[i].result; return { title: RESULTS[r] || 'Hand over', sub: `You have ${h.total}.${r ? '' : ' I could not see how it ended.'}`, tone: r }; }
+    if (state.dealerDone) return { title: 'Dealer’s turn', sub: `You have ${h.total}. Nothing to press now.` };
+    if (!state.up) return { title: 'Dealer’s card?', sub: state.dealer.length ? 'I can’t see the dealer’s first card yet. If this stays, tap the ? beside Dealer and name it.' : 'I can’t see the dealer’s cards yet. Keep the whole table in view.' };
     const { a, d } = odds(asView(), i);
-    if (a.error) return block(name, 'Check the cards', a.error === 'too-few-cards' ? 'Too few cards are left in the deck to work out odds.' : 'These cards cannot all be right.');
-    if (state.doubled && h.cards.length === 2) return block(name, 'Doubled', 'Waiting for your last card.');
+    if (a.error) return { title: 'Check the cards', sub: a.error === 'too-few-cards' ? 'Too few cards are left in the deck to work out odds.' : 'These cards cannot all be right. Tap the wrong one under the picture to correct it.' };
+    if (state.doubled && h.cards.length === 2) return { title: 'Doubled', sub: 'Waiting for your last card.' };
     const over = state.doubled || a.locked || a.natural, legal = state.active === i && state.turn ? state.legal : null;
     const best = Object.keys(a.moves).filter((m) => !legal || legal[m]).sort((x, y) => a.moves[y] - a.moves[x])[0] || a.best;
-    const title = a.natural ? 'Blackjack' : over ? 'No more moves' : NAMES[best];
-    const sub = `${h.total} against ${state.up.value === 10 ? 'a ten-value card' : state.up.rank === 'A' ? 'an ace' : `a ${state.up.rank}`}.${h.check === 'differs' ? ` Careful: the game shows ${h.badge}. Tap a card to correct it.` : ''}`;
-    return block(name, title, sub, '',
-      over ? el('div', {}, C.split(a.stand, 'Your chances'), el('dl', { class: 'chances' }, ...['win', 'draw', 'lose'].map((k) => el('div', {}, el('dt', { class: `key ${k}` }, k[0].toUpperCase() + k.slice(1)), el('dd', {}, pct(a.stand[k])))))) : C.moves(a, d, legal),
-      d && (!state.split || i === (state.active || 0)) ? el('div', {}, el('h2', {}, 'Where the dealer will finish'), C.dealer(d), over ? null : el('p', { class: 'fact' }, el('strong', {}, pct(d.bust)), ' chance the next card busts you')) : null);
+    const later = state.split && state.active !== null && state.active !== i;
+    const wait = over ? '' : later ? ' Play the other hand first.' : state.turn === false ? ' Not your turn yet: wait until the game’s buttons light up.' : '';
+    return {
+      title: a.natural ? 'Blackjack' : over ? 'No more moves' : NAMES[best], a, d, legal, over, chances: over ? a.stand : d && d.chances[best],
+      sub: `${h.total} against ${state.up.value === 10 ? 'a ten-value card' : state.up.rank === 'A' ? 'an ace' : `a ${state.up.rank}`}.${wait}${h.check === 'differs' ? ` Careful: the game shows ${h.badge}. Tap a card to correct it.` : ''}`,
+    };
+  }
+  function advice(h, i) {
+    const j = judge(h, i), name = state.split ? `My hand ${i + 1}` : '';
+    if (!j.a) return block(name, j.title, j.sub, j.tone);
+    return block(name, j.title, j.sub, '',
+      j.over ? el('div', {}, C.split(j.a.stand, 'Your chances'), el('dl', { class: 'chances' }, ...['win', 'draw', 'lose'].map((k) => el('div', {}, el('dt', { class: `key ${k}` }, k[0].toUpperCase() + k.slice(1)), el('dd', {}, pct(j.a.stand[k])))))) : C.moves(j.a, j.d, j.legal),
+      j.d && (!state.split || i === (state.active || 0)) ? el('div', {}, el('h2', {}, 'Where the dealer will finish'), C.dealer(j.d), j.over ? null : el('p', { class: 'fact' }, el('strong', {}, pct(j.d.bust)), ' chance the next card busts you')) : null);
+  }
+
+  // The same call in one line, for windows too narrow to keep the whole panel in view.
+  function drawNow() {
+    const no = blocked(), side = !no && state && state.asking ? insured() : null, h = state && state.hands[state.active || 0];
+    const j = no ? { title: no[0] } : side ? { title: side.take ? 'Take insurance' : 'No insurance' } : h ? judge(h, state.active || 0) : { title: 'Waiting for the next hand' };
+    $('now').hidden = !stream && !still;
+    $('now').replaceChildren(el('strong', {}, j.title), ...(j.chances ? [['win', 'Win'], ['draw', 'Draw'], ['lose', 'Lose']].map(([k, n]) => el('span', { class: `key ${k}` }, `${n} ${pct(j.chances[k])}`)) : j.a ? [el('span', {}, `Average ${sign(Math.max(...Object.values(j.a.moves)))} bets`)] : []));
   }
 
   // A side bet that the dealer's hidden card is worth ten.
@@ -321,22 +393,72 @@
   }
 
   function lastHand() {
-    const r = last, nets = r.hands.map((h) => h.net), net = nets.includes(null) ? null : nets.reduce((a, b) => a + b, 0);
+    const r = last, net = netOf(r);
     const slip = r.moves.filter((m) => m.move !== m.best && m.cost > 1e-9 && !m.unsure);
-    const title = r.hands.length === 1 ? RESULTS[r.hands[0].result] || 'Hand over' : net === null ? 'Hand over' : `${chips(net, 1)} bets`;
+    const title = r.hands.length === 1 ? RESULTS[r.hands[0].result] || 'Hand over' : net === null ? 'Hand over' : bets(net);
     const text = slip.length ? slip.map((m) => `With ${m.hand.join(' ')} against ${m.up}, ${NAMES[m.best].toLowerCase()} was better than ${m.move} by ${m.cost.toFixed(3)} of a bet.`).join(' ')
       : r.moves.length ? 'You made the best move every time.' : '';
-    return block('Last hand', title, [r.problems.length ? `Check this one: ${r.problems.join('; ')}.` : '', text].join(' ').trim(), r.hands.length === 1 ? r.hands[0].result : '');
+    return block('Last hand', title, [has(r.profit) ? (r.profit ? `You ${r.profit > 0 ? 'won' : 'lost'} ${whole(Math.abs(r.profit))} chips.` : 'No chips won or lost.') : '', r.problems.length ? `Check this one: ${r.problems.join('; ')}.` : '', text].join(' ').trim(), r.hands.length === 1 ? r.hands[0].result : '');
   }
 
   function render() {
-    drawCards(); drawAsk();
-    const playing = state && !state.over && !state.asking;
-    $('odds').replaceChildren(...(state ? [...(state.asking ? [insuranceAdvice()] : state.hands.map(advice)), ...(playing ? [el('h2', {}, 'What I need before I call a move'), C.checks(needs)] : [])] : last ? [lastHand()] : [block('', 'Ready', 'The best move and your chances appear here as soon as your cards are dealt.')]));
-    const out = state ? gone(state.tray) : seen;
-    $('left').hidden = mode !== 'carry';
-    $('left').replaceChildren(el('strong', {}, String(Math.max(0, 312 - out.length))), ' of 312 cards left');
+    drawCards(); drawAsk(); drawNow(); drawCount();
+    const no = blocked(), playing = state && !state.over && !state.asking;
+    const order = state ? state.hands.map((_, i) => i).sort((x, y) => (y === state.active) - (x === state.active)) : []; // the hand being played first
+    const idle = stream || still ? 'Place your bet and press Deal. The best move and your chances to win, draw or lose appear here as soon as your cards are dealt.'
+      : 'Press “Choose the iPad window” first. Then the best move and your chances to win, draw or lose appear here.';
+    $('odds').replaceChildren(...(no ? [block('', ...no)] : state ? [...(state.asking ? [insuranceAdvice()] : order.map((i) => advice(state.hands[i], i))), ...(playing ? [el('h2', {}, 'What I need before I call a move'), C.checks(needs)] : [])] : last ? [lastHand()] : [block('', 'Ready', idle)]));
     for (const i of document.querySelectorAll('input[name=mode]')) i.checked = i.value === mode;
+  }
+
+  // ---------- the card count ----------
+
+  // Cards of the hand on the table: ranks that can be read, and how many cannot (one lies face down).
+  function onTable() {
+    if (!state) return { ranks: [], unseen: 0 };
+    const mine = state.hands.flatMap((h) => h.cards), d = state.dealer, ranks = [...mine, ...d].filter((c) => c.rank).map((c) => c.rank);
+    if (state.up && !(d[0] && d[0].rank)) ranks.push(state.up.rank);
+    return { ranks, unseen: Math.max(0, mine.length + (mine.length ? Math.max(2, d.length) : d.length) - ranks.length) };
+  }
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  function drawCount() {
+    const fresh = !!state && shuffled(state.tray), before = fresh ? [] : seen, now = onTable(), ranks = [...before, ...now.ranks], missed = (fresh ? 0 : unseen) + now.unseen;
+    const counts = without(ranks), c = O.count(counts), start = fresh ? state.start : since, clean = fresh || fromShuffle;
+    // The edge belongs to the deck before the deal, so during a hand it stays as it was.
+    const used = mode === 'carry' ? before : [], edge = at && (!state || edges.has(deckKey(used))) ? edgeWith(used) : null;
+    const item = (dt, dd, small) => el('div', {}, el('dt', {}, dt), el('dd', {}, dd, small ? el('small', {}, ` ${small}`) : null));
+    const lean = c.real >= 1 ? 'More tens and aces than usual are left. That is good for you.' : c.real <= -1 ? 'More low cards than usual are left. That is bad for you.' : 'High and low cards are about even, so nobody has an advantage from the count.';
+    $('count').replaceChildren(
+      el('div', { class: 'count' },
+        el('dl', { class: 'stats' }, item('Played', String(ranks.length), 'of 312'), item('Not played', String(Math.max(0, 312 - ranks.length - missed))), item('Not seen', String(missed), missed ? 'face down or missed' : ''),
+          item('Running count', sign(c.running, 0) || '0'), item('True count', sign(c.real, 1), 'per deck left'), item(state ? 'Edge, this hand' : 'Edge, next hand', edge === null ? '–' : `${sign(100 * edge, 2)}%`)),
+        el('div', {}, el('h3', {}, 'Left of each card'),
+          el('div', { class: 'left-bars' }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => el('div', {}, el('span', { class: 'n' }, String(Math.max(0, counts[v]))), el('span', { class: 'col' }, el('i', { style: { height: `${(100 * Math.max(0, counts[v])) / O.FULL[v]}%` } })), el('span', { class: 't' }, v === 1 ? 'A' : v === 10 ? '10–K' : String(v))))))),
+      el('p', { class: 'sub' }, [mode === 'fresh' ? '“Reshuffled every hand” is on, so the count does not change the advice.' : lean, clean === true ? `Counting since the shuffle at ${clock(start)}` : clean === false ? `Cards dealt before ${clock(start)} are not included, because the discard tray was not empty when I started counting` : `Counting since ${clock(start)}`].join(' ').replace(/\.?$/, '.')));
+  }
+
+  // ---------- profit and loss ----------
+
+  function drawMoney() {
+    const open = !!document.querySelector('#money details[open]'), all = T.money(rounds), mine = T.money(rounds.filter((r) => r.session === session));
+    const saved = rounds.filter((r) => has(r.balance)).pop(), wallet = chipsNow === null ? saved && saved.balance : chipsNow;
+    const item = (dt, dd, small) => el('div', {}, el('dt', {}, dt), el('dd', {}, dd, small ? el('small', {}, ` ${small}`) : null));
+    const left = rounds.filter((r) => !has(r.profit)), nets = left.map(netOf), sum = nets.reduce((a, b) => a + (b || 0), 0), blank = nets.filter((n) => n === null).length;
+    const missing = left.length ? el('p', { class: 'sub' }, `${plural(left.length, 'round')} ${left.length === 1 ? 'is' : 'are'} not in these totals, because I could not see the bet in chips.${blank < left.length ? ` In bets ${left.length - blank === 1 ? 'it comes' : 'they come'} to ${bets(sum)}.` : ''}${blank ? ` ${plural(blank, 'round')} ended unseen.` : ''}`) : null;
+    if (!all.known) {
+      $('money').replaceChildren(el('p', { class: 'sub' }, 'Nothing counted in chips yet. I read your bet from the number under your picture in the game, so keep that number in view, also before you place the bet.'), ...(missing ? [missing] : []));
+      return;
+    }
+    const recent = all.path.slice(-40), when = (p) => clock(p.start), size = (p) => (has(p.bet) ? whole(p.bet) : '–');
+    $('money').replaceChildren(
+      el('div', { class: 'money' },
+        el('div', {}, el('p', { class: `hero ${mine.total > 0 ? 'won' : mine.total < 0 ? 'lost' : ''}`, id: 'profit' }, chips(mine.total)), el('p', { class: 'sub' }, mine.known ? `chips this session, after ${plural(mine.known, 'round')}` : 'chips this session. No rounds yet.')),
+        el('dl', { class: 'stats' }, item('All time', chips(all.total), 'chips'), item('Average per round', chips(Math.round(all.total / all.known))), item('Best round', chips(all.best.profit)), item('Worst round', chips(all.worst.profit)), item('Chips now', has(wallet) ? whole(wallet) : '–'))),
+      columns(recent.map((p) => ({ name: when(p), value: p.profit, rows: [['k-none', size(p), 'bet'], ['k-none', chips(p.total), 'running total']] })), {
+        label: `Profit of the last ${plural(recent.length, 'round')} in chips. Running total ${chips(all.total)}.`, format: chips,
+        head: ['Round at', 'Bet', 'Profit', 'Running total'], table: recent.slice().reverse().map((p) => [when(p), size(p), chips(p.profit), chips(p.total)]),
+      }), ...(missing ? [missing] : []));
+    if (open) document.querySelector('#money details').open = true;
   }
 
   // ---------- statistics ----------
@@ -348,7 +470,7 @@
     const share = (n) => (known ? `${Math.round((100 * n) / known)}%` : '–');
     $('stats').replaceChildren(
       item('Hands', String(s.hands)), item('Won', share(s.won + s.blackjack)), item('Draw', share(s.draw)), item('Lost', share(s.lost)),
-      item('Result', known ? chips(s.net, 1) : '–', 'bets'), item('Best move played', s.moves ? `${Math.round((100 * s.right) / s.moves)}%` : '–', s.moves ? `of ${s.moves}` : ''),
+      item('Result', known ? sign(s.net, 1) : '–', 'bets'), item('Best move played', s.moves ? `${Math.round((100 * s.right) / s.moves)}%` : '–', s.moves ? `of ${s.moves}` : ''),
       item('Cost of other moves', s.moves ? s.cost.toFixed(2) : '–', 'bets'));
 
     const d = T.deckTest(rounds), odds = Math.exp(Math.abs(d.score));
@@ -361,12 +483,13 @@
     const recent = rounds.slice(-15).reverse();
     const cards = (list) => list.map((c) => c.replace(/[hdcs]$/, (x) => SUITS[x])).join(' ');
     $('rounds').replaceChildren(...(recent.length ? [
-      el('thead', {}, el('tr', {}, ...['Time', 'Your cards', 'Dealer', 'Result', 'Notes'].map((h) => el('th', { scope: 'col' }, h)))),
+      el('thead', {}, el('tr', {}, ...['Time', 'Your cards', 'Dealer', 'Result', 'Bet', 'Profit', 'Notes'].map((h) => el('th', { scope: 'col' }, h)))),
       el('tbody', {}, ...recent.map((r) => el('tr', {},
-        el('td', {}, new Date(r.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+        el('td', {}, clock(r.start)),
         el('td', {}, r.hands.map((h) => `${cards(h.cards)}${h.total ? ` (${h.total})` : ''}`).join(' / ')),
         el('td', {}, `${cards(r.dealer.cards)}${r.dealer.total ? ` (${r.dealer.total})` : ''}`),
         el('td', {}, r.hands.map((h) => `${RESULTS[h.result] || 'Unknown'}${h.doubled ? ', doubled' : ''}`).join(' / ')),
+        el('td', {}, has(r.bet) ? whole(r.bet) : '–'), el('td', {}, has(r.profit) ? chips(r.profit) : netOf(r) === null ? '–' : bets(netOf(r))),
         el('td', { class: 'wrap' }, [...r.problems, ...(r.moves || []).filter((m) => m.move !== m.best && m.cost > 1e-9 && !m.unsure).map((m) => `${m.hand.join(' ')} against ${m.up}: ${m.best} was better`)].join('; '))))),
     ] : []));
     $('csv').disabled = !rounds.length;
@@ -389,15 +512,17 @@
   for (const k of ['pictures', 'point', 'speak']) $(k).addEventListener('change', (e) => { store(`live-${k}`, e.target.checked ? 'yes' : 'no'); aim = ''; if (at) guide(); });
   $('forget').addEventListener('click', async () => { await save('/api/forget', {}); taught = 0; model = R.prepare(window.CardModel); drawForget(); });
   for (const i of document.querySelectorAll('input[name=mode]')) i.addEventListener('change', () => { mode = i.value; store('live-mode', mode); render(); });
+  $('recount').addEventListener('click', () => { seen = []; unseen = 0; fromShuffle = null; since = Date.now(); render(); });
 
   model = R.prepare(window.CardModel);
-  render(); drawStats(); drawForget();
+  render(); drawStats(); drawMoney(); drawForget();
   Promise.all([api('/api/rounds'), api('/api/samples'), api('/api/where')]).then(([r, s, w]) => {
-    rounds = r.concat(rounds);
+    rounds = T.latest(r.concat(rounds));
     model.ranks.push(...R.prepare({ ranks: s.filter((x) => T.RANKS.includes(x.label)) }).ranks);
     taught += s.length;
     $('where').textContent = `Everything is saved on this PC in ${w.folder}`;
-    drawStats(); drawForget();
+    drawStats(); drawMoney(); drawForget();
   }).catch((e) => { trouble = `Could not load earlier hands: ${e.message}. Start the page with “Start live reader”.`; showStatus(); });
+  setTimeout(() => { edgeWith([]); drawCount(); }, 400); // slow, so after the page is on screen
   new Worker('tick.js').onmessage = () => { if (stream) tick(); };
 })();

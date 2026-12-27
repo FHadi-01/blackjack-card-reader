@@ -6,7 +6,7 @@ const B = require('../engine.js');
 const R = require('../reader.js');
 const T = require('../tracker.js');
 const readPng = require('../tools/png.js');
-const { build, DIR } = require('../tools/build-model.js');
+const { build, balances, DIR } = require('../tools/build-model.js');
 const LABELS = require('./screens/labels.json');
 
 const MODEL = R.prepare(require('../card-model.js'));
@@ -30,6 +30,42 @@ for (const n in LABELS) {
     assert.equal(t.stage, want.stage || 'play');
   });
 }
+
+// Pale paint over part of a picture, in table units: what the dealer's sleeve looks like to the reader.
+function sleeve(img, at, [x0, x1, y0, y1]) {
+  for (let y = y0; y < y1; y += 0.4) for (let x = x0; x < x1; x += 0.4) {
+    const i = (Math.round(at.y + y * at.k) * img.width + Math.round(at.x + x * at.k)) * 4;
+    img.data.set([204 + (Math.floor(x) % 7), 210, 216], i);
+  }
+}
+
+test('the dealer’s sleeve is not read as extra cards', () => {
+  for (const place of [[430, 545, 378, 394], [430, 520, 372, 396], [500, 640, 322, 372], [430, 640, 320, 398]]) {
+    const img = shot('dealer-four'), at = R.locate(img);
+    sleeve(img, at, place);
+    const cards = R.read(img, at, MODEL).dealer.cards;
+    assert.ok(cards.length <= 4, `${cards.length} cards with a sleeve at ${place}`);
+    cards.forEach((c, i) => { if (c.state === 'read') assert.equal(c.rank, ['4', 'K', '2', '5'][i]); });
+  }
+  const img = shot('dealer-four');
+  assert.deepEqual(R.read(img, R.locate(img), MODEL).dealer.cards.map((c) => c.rank + c.suit), ['4d', 'Ks', '2c', '5s']);
+});
+
+test('notices when the game’s Zoom is on', () => {
+  const img = shot('28'), at = R.locate(img);
+  assert.equal(at.zoom, undefined);
+  // Zoomed in, the felt runs off both sides of the screen.
+  const x0 = at.x + 20, w = at.width - 40, data = new Uint8ClampedArray(w * img.height * 4);
+  for (let y = 0; y < img.height; y++) data.set(img.data.subarray((y * img.width + x0) * 4, (y * img.width + x0 + w) * 4), y * w * 4);
+  assert.equal(R.locate({ width: w, height: img.height, data }).zoom, true);
+});
+
+test('reads the chips under your picture', () => {
+  for (const name of ['balances', 'balances-small']) for (const { text, view } of balances(name)) {
+    assert.equal(R.balanceValue(R.readBalance(view, MODEL)), Number(text), `${name} ${text}`);
+  }
+  assert.equal(R.balanceValue(look('28').balance), null); // blacked out in the test pictures
+});
 
 test('is never confidently wrong about a screenshot it has not seen before', () => {
   let right = 0, unsure = 0;
@@ -165,6 +201,8 @@ test('asks about a card it cannot read, and takes the answer', () => {
   const none = R.prepare({ ...require('../card-model.js'), ranks: require('../card-model.js').ranks.filter((s) => s.label !== '6') });
   const r = look('14', none);
   assert.equal(r.hands[0].cards[1].state, 'unsure');
+  assert.equal(play([r, 10]).last.hands[0].cards[1].rank, '6'); // the 8 on the badge says so
+  r.hands[0].badge = null;
   const t = play([r, 10]);
   assert.deepEqual(t.last.hands[0].cards.map((c) => [c.rank, c.ask]), [['2', false], [null, true]]);
   assert.equal(t.t.fix('M-1', '6').hands[0].total, 8);

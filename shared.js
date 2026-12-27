@@ -51,9 +51,11 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
   function spreadsheet(records) {
-    return [['time', 'hand', 'my cards', 'my total', 'dealer cards', 'dealer total', 'dealer face-up', 'result', 'bets won', 'bet size', 'doubled', 'split', 'moves', 'cost of moves', 'edge before the hand', 'count before the hand', 'fresh shuffle', 'fully read', 'problems'],
-      ...records.flatMap((r) => r.hands.map((h, i) => [new Date(r.start).toISOString(), i + 1, h.cards.join(' '), h.total, r.dealer.cards.join(' '), r.dealer.total, r.up, h.result, h.net, r.bet || 1, h.doubled, r.split,
-        i ? '' : (r.moves || []).map((m) => `${m.hand.join('-')}: ${m.move}${m.move === m.best ? '' : ` (best ${m.best})`}`).join('; '), i ? '' : (r.moves || []).reduce((a, m) => a + m.cost, 0).toFixed(4), r.edge, r.count, r.emptyTray, r.complete, (r.problems || []).join('; ')]))];
+    return [['time', 'hand', 'my cards', 'my total', 'dealer cards', 'dealer total', 'dealer face-up', 'result', 'bets won', 'bet size', 'doubled', 'split', 'moves', 'cost of moves', 'edge before the hand', 'count before the hand', 'fresh shuffle', 'fully read', 'problems', 'bet in chips', 'profit in chips', 'chips afterwards'],
+      ...records.flatMap((r) => r.hands.map((h, i) => [new Date(r.start).toISOString(), i + 1, h.cards.join(' '), h.total, r.dealer.cards.join(' '), r.dealer.total, r.up, h.result, h.net, r.source === 'live' ? 1 : r.bet || 1, h.doubled, r.split,
+        i ? '' : (r.moves || []).map((m) => `${m.hand.join('-')}: ${m.move}${m.move === m.best ? '' : ` (best ${m.best})`}`).join('; '), i ? '' : (r.moves || []).reduce((a, m) => a + m.cost, 0).toFixed(4), r.edge, r.count, r.emptyTray, r.complete, (r.problems || []).join('; '),
+        // Chips belong to the whole round, so they stand on its first line only.
+        ...(r.source === 'live' && !i ? [r.bet, r.profit, r.balance] : ['', '', ''])]))];
   }
 
   // Normal play under these rules, worked out once in the background and then remembered.
