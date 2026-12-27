@@ -204,7 +204,8 @@
       const offered = JSON.stringify(legal);
       if (offered === round.offered) round.legal = legal;
       round.offered = offered;
-      const asking = r.stage === 'insure' && !!r.buttons && r.buttons.hit;
+      // The purple sign is enough when the buttons are cut off the picture.
+      const asking = r.stage === 'insure' && (!r.buttons || r.buttons.hit);
       round.asking = asking && ++round.asked >= 2;
       if (r.pointer) round.pointer = r.pointer;
       if (r.doubled && r.hands.length === 1 && !round.split) round.doubled++;

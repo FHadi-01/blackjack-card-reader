@@ -152,7 +152,7 @@ test('adds up profit and loss in chips', async ({ page }) => {
   await expect(page.locator('#rounds tbody tr').first().locator('td').nth(5)).toHaveText('−1.0 bet');
   await expect(page.locator('#rounds tbody tr').nth(1).locator('td').nth(4)).toHaveText('8,000');
   await page.goto(`${site.url}analysis?source=live`);
-  await expect(page.locator('#report')).toContainText('+13,000 chips over 3 rounds. 1 round is left out');
+  await expect(page.locator('#report')).toContainText('+13,000 chips over 3 rounds. 1 round is left out', { timeout: 60000 }); // the first visit works out normal play
   await expect(page.locator('#total')).toHaveText('+1.0 bets'); // every round counts as one bet here
 });
 

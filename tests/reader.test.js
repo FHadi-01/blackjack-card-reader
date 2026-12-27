@@ -227,3 +227,9 @@ test('the deck test tells the two kinds of deck apart', () => {
   assert.equal(T.deckTest(deal(false, 7)).verdict, 'fresh');
   assert.equal(T.deckTest([]).verdict, null);
 });
+
+test('sees the insurance question when the buttons are cut off the picture', () => {
+  const r = look('39');
+  const t = play([{ ...r, buttons: null }, 6]);
+  assert.equal(t.last.asking, true);
+});
