@@ -20,7 +20,7 @@
       el('div', { class: 'move head' }, el('span', {}, 'Move'), el('span', { class: 'legend' }, PARTS.map(([k, n]) => el('span', { class: `key ${k}` }, n))), el('span', {}, 'Average')),
       list.map((m) => {
         const c = d && d.chances[m], off = offered && !offered[m];
-        return el('div', { class: `move${m === best ? ' best' : ''}${off ? ' off' : ''}` },
+        return el('div', { class: `move${m === best ? ' best' : ''}${off ? ' off' : ''}`, 'data-move': m },
           el('span', { class: 'name' }, MOVES[m]),
           c ? el('span', { class: 'chance' }, split(c, MOVES[m]), el('span', { class: 'nums' }, PARTS.map(([k]) => el('span', {}, pct(c[k]))))) : el('span', { class: 'chance quiet' }, off ? 'Not offered now' : 'Played as two hands'),
           el('span', { class: 'ev' }, sign(a.moves[m])));

@@ -195,8 +195,8 @@
     // Above the whole group of buttons, so it never hides one.
     const tag = place(onPicture ? bx : S.x, onPicture ? R.BUTTONS.stand[1] - bh / 2 - 8 : S.y + S.r + 62, 0, 0);
     $('hud').replaceChildren(...[
-      ring && el('div', { style: hold }, ring), onPicture ? el('div', { class: 'halo', style: place(bx - bw / 2, by - bh / 2, bw, bh) }) : null,
-      el('div', { class: 'say', style: { left: tag.left, top: tag.top } }, side ? (side.take ? 'Yes' : 'No') : NAMES[show]),
+      ring && el('div', { style: hold }, ring), onPicture ? el('div', { class: 'halo', 'data-move': side ? '' : show, style: place(bx - bw / 2, by - bh / 2, bw, bh) }) : null,
+      el('div', { class: 'say', 'data-move': side ? '' : show, style: { left: tag.left, top: tag.top } }, side ? (side.take ? 'Yes' : 'No') : NAMES[show]),
     ].filter(Boolean));
   }
 
@@ -337,7 +337,8 @@
   const has = (x) => typeof x === 'number';
   const bets = (x) => `${sign(x, 1)} bet${Math.abs(x) === 1 ? '' : 's'}`;
   const netOf = (r) => r.hands.reduce((a, h) => (a === null || !has(h.net) ? null : a + h.net), 0);
-  const block = (name, title, sub, tone, ...rest) => el('div', { class: 'hand' }, name ? el('p', { class: 'name' }, name) : null, el('p', { class: `call ${tone || ''}` }, title), el('p', { class: 'sub' }, sub), ...rest);
+  const moveOf = (title) => Object.keys(NAMES).find((m) => NAMES[m] === title) || ''; // the page gives each move its own colour
+  const block = (name, title, sub, tone, ...rest) => el('div', { class: 'hand', 'data-move': moveOf(title) }, name ? el('p', { class: 'name' }, name) : null, el('p', { class: `call ${tone || ''}` }, title), el('p', { class: 'sub' }, sub), ...rest);
 
   // What stops the reader from seeing the cards, and what to do about it.
   function blocked() {
@@ -456,6 +457,7 @@
         el('dl', { class: 'stats' }, item('All time', chips(all.total), 'chips'), item('Average per round', chips(Math.round(all.total / all.known))), item('Best round', chips(all.best.profit)), item('Worst round', chips(all.worst.profit)), item('Chips now', has(wallet) ? whole(wallet) : '–'))),
       columns(recent.map((p) => ({ name: when(p), value: p.profit, rows: [['k-none', size(p), 'bet'], ['k-none', chips(p.total), 'running total']] })), {
         label: `Profit of the last ${plural(recent.length, 'round')} in chips. Running total ${chips(all.total)}.`, format: chips,
+    $('now').dataset.move = moveOf(j.title);
         head: ['Round at', 'Bet', 'Profit', 'Running total'], table: recent.slice().reverse().map((p) => [when(p), size(p), chips(p.profit), chips(p.total)]),
       }), ...(missing ? [missing] : []));
     if (open) document.querySelector('#money details').open = true;

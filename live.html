@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="play.css">
 </head>
 <body class="wide">
-<header><div class="lintel">
+<header><div class="top">
   <h1>Live reader</h1>
   <fieldset class="mode">
     <legend class="hidden">Deck</legend>
@@ -33,6 +33,7 @@
         <div id="hud" class="hud" aria-hidden="true"></div>
         <div id="aim-help" class="aim-help" role="status" hidden></div>
         <div id="setup" class="setup">
+          <div class="fan" aria-hidden="true"><span class="card">A<small>♠</small></span><span class="card red">K<small>♥</small></span></div>
           <h2>Show me the iPad</h2>
           <ol>
             <li>Open the AirPlay receiver on this PC.</li>
@@ -102,7 +103,7 @@
     </details>
   </div>
 
-  <div class="temple"><section class="odds cockpit" id="odds" aria-label="Odds" aria-live="polite"></section></div>
+  <div class="advice"><section class="odds cockpit" id="odds" aria-label="Odds" aria-live="polite"></section></div>
 </main>
 
 <script src="engine.js"></script>

@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="lintel">
+<header><div class="top">
   <h1>Blackjack odds</h1>
   <fieldset class="mode">
     <legend class="hidden">Deck</legend>
@@ -19,6 +19,7 @@
   </fieldset>
   <p id="left" class="left" aria-live="polite"></p>
   <button id="shuffle" type="button">New shuffle</button>
+  <nav aria-label="Pages" id="pages" hidden><a href="/">Live reader</a><a href="/practice">Practice table</a><a href="/analysis">Analysis</a><a href="/calculator" aria-current="page">Rules and calculator</a></nav>
 </div></header>
 
 <main>
@@ -33,7 +34,7 @@
     <p class="hint">Keyboard: A, 2–9, 0 for ten, J, Q, K. Backspace undoes, Enter starts the next hand.</p>
   </section>
 
-  <div class="temple"><section class="odds" aria-label="Odds" aria-live="polite" id="odds"></section></div>
+  <div class="advice"><section class="odds" aria-label="Odds" aria-live="polite" id="odds"></section></div>
 </main>
 
 <section class="rules" aria-labelledby="rulesTitle">

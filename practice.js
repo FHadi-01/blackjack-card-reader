@@ -152,6 +152,7 @@
 
   function panel() {
     const o = odds(), out = [];
+    $('panel').dataset.move = state && !state.over && o.a && !o.a.error ? o.best : ''; // the page gives each move its own colour
     if (!state) out.push(el('p', { class: 'call' }, 'Ready'), el('p', { class: 'sub' }, 'Deal a hand to see the best move and the chances of every choice.'));
     else if (state.over) {
       const r = mine[mine.length - 1], net = r ? S.net(r) * r.bet : 0, slip = r ? r.moves.filter((m) => m.cost > 1e-9) : [];

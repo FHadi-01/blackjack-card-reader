@@ -166,6 +166,7 @@
   const NAMES = { stand: 'Stand', hit: 'Hit', double: 'Double', split: 'Split' };
 
   function message(title, text) {
+    $('odds').dataset.move = '';
     $('odds').replaceChildren(el('p', { class: 'call' }, title), el('p', { class: 'sub' }, text));
   }
 
@@ -206,6 +207,7 @@
       split: r.natural || r.locked ? 'hand finished' : hand.length !== 2 || value(hand[0]) !== value(hand[1]) ? 'needs a pair' : 'not allowed',
     };
     const s = r.stand;
+    $('odds').dataset.move = only ? '' : r.best; // the page gives each move its own colour
     $('odds').replaceChildren(
       el('p', { class: 'call', id: 'best' }, title),
       el('p', { class: 'sub' }, sub),
@@ -216,7 +218,7 @@
       el('h2', {}, 'Average result for a 1 chip bet'),
       el('table', {}, el('tbody', {}, ...['stand', 'hit', 'double', 'split'].map((m) => {
         const has = m in r.moves;
-        return el('tr', { class: has ? (m === r.best && !only ? 'best' : '') : 'off', id: `m-${m}` },
+        return el('tr', { 'data-move': m, class: has ? (m === r.best && !only ? 'best' : '') : 'off', id: `m-${m}` },
           el('th', { scope: 'row' }, NAMES[m] + (m === r.best && has && !only ? ' (best)' : '')),
           el('td', {}, has ? chips(r.moves[m]) : reason[m]));
       }))),
@@ -272,9 +274,10 @@
     const r = k === '0' || k === 'T' ? '10' : RANKS.includes(k) ? k : null;
     if (r) addCard(r);
     else if (e.key === 'Backspace') undo();
-    else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') nextHand();
+    else if (e.key === 'Enter' && !/^(BUTTON|A)$/.test(e.target.tagName)) nextHand();
     else return;
     e.preventDefault();
   });
+  $('pages').hidden = !location.protocol.startsWith('http'); // opened from disk there are no other pages
   render();
 })();

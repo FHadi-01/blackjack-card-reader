@@ -54,6 +54,13 @@ The user knew about the terms and the risk to the account, and chose to have the
 ## Blackjackist table (from the user's screenshots, 2026-12-25)
 
 - The table says blackjack pays 3 to 2, and the dealer draws to 16 and stands on all 17s.
+## The look (2026-12-26)
+
+- The user found the first blue look bland and asked for a casino or Caesars Palace style. A palace with marble, columns and gold was made and rejected the same evening: "this looks horrible, forget my last idea, just make it look good".
+- What stands now: neutral dark surfaces, one typeface (Libre Franklin, Open Font License, text in `art/`), no ornaments.
+- Colour carries meaning. Each move has its own, as on a strategy card: Hit blue, Stand yellow, Double violet, Split pink. The top of the advice, the pointer on the picture and the buttons of the practice table all use it. Teal is won, coral is lost.
+- The colours were checked for contrast, and the pairs in charts for colour blindness.
+
 - Doubling 2 + 6 and doubling after a split were both offered.
 - The discard tray was empty in the first hand and held cards later. The live reader uses an empty tray as the sign of a shuffle, and tests whether the deck really carries over.
 - The rules above this section came from Texas Poker's blackjack, a different game by the same company.

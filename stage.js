@@ -13,24 +13,19 @@
     const text = (id, cls, words) => svg('text', { class: cls }, svg('textPath', { href: `#${id}`, startOffset: '50%', 'text-anchor': 'middle' }, words));
     return svg('svg', { viewBox: '0 0 1000 620', class: 'felt', 'aria-hidden': 'true' },
       svg('defs', {},
-        svg('radialGradient', { id: 'cloth', cx: '50%', cy: '30%', r: '75%' }, svg('stop', { offset: 0, 'stop-color': '#166c4b' }), svg('stop', { offset: 0.55, 'stop-color': '#0f553c' }), svg('stop', { offset: 1, 'stop-color': '#07352a' })),
-        svg('linearGradient', { id: 'wood', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: 0, 'stop-color': '#7b3423' }), svg('stop', { offset: 0.5, 'stop-color': '#4e1a14' }), svg('stop', { offset: 1, 'stop-color': '#240a0a' })),
-        svg('linearGradient', { id: 'gilding', x1: 0, y1: 0, x2: 1, y2: 1 }, svg('stop', { offset: 0, 'stop-color': '#f3dc9c' }), svg('stop', { offset: 0.45, 'stop-color': '#8f6a22' }), svg('stop', { offset: 0.7, 'stop-color': '#e8c877' }), svg('stop', { offset: 1, 'stop-color': '#8f6a22' })),
-        svg('pattern', { id: 'meander', width: 23, height: 16, patternUnits: 'userSpaceOnUse', y: 17 }, svg('path', { class: 'meander', d: 'M 0 13 H 3.5 V 3.5 H 17 V 9.5 H 9.5 V 7 M 17 3.5 H 20 V 13 H 23' })),
+        svg('radialGradient', { id: 'cloth', cx: '50%', cy: '20%', r: '85%' }, svg('stop', { offset: 0, 'stop-color': '#1d7c59' }), svg('stop', { offset: 1, 'stop-color': '#0f4e38' })),
         arc('arc1', 350, 24), arc('arc2', 372, 44)),
-      svg('path', { d: 'M 14 14 H 986 V 190 C 986 430 760 606 500 606 C 240 606 14 430 14 190 Z', fill: 'url(#wood)' }),
-      svg('path', { d: 'M 40 14 H 960 V 188 C 960 412 746 578 500 578 C 254 578 40 412 40 188 Z', fill: 'url(#cloth)' }),
-      svg('path', { d: 'M 40 14 H 960 V 36 H 40 Z', fill: 'url(#wood)' }), svg('path', { d: 'M 40 17 H 960 V 33 H 40 Z', fill: 'url(#meander)' }), // the dealer's edge
-      svg('path', { d: 'M 40 36 H 960 M 40 14 V 188 C 40 412 254 578 500 578 C 746 578 960 412 960 188 V 14', class: 'inlay' }),
-      svg('path', { d: 'M 62 54 H 938 V 188 C 938 398 734 556 500 556 C 266 556 62 398 62 188 Z', class: 'stitch' }),
-      text('arc1', 'print gold', gold), text('arc2', 'print ink', ink));
+      svg('path', { d: 'M 14 28 Q 14 14 28 14 H 972 Q 986 14 986 28 V 190 C 986 430 760 606 500 606 C 240 606 14 430 14 190 Z', fill: '#24262a' }),
+      svg('path', { d: 'M 34 42 Q 34 34 42 34 H 958 Q 966 34 966 42 V 188 C 966 416 750 584 500 584 C 250 584 34 416 34 188 Z', fill: 'url(#cloth)' }),
+      svg('path', { d: 'M 54 60 Q 54 54 60 54 H 940 Q 946 54 946 60 V 188 C 946 404 738 564 500 564 C 262 564 54 404 54 188 Z', class: 'stitch' }),
+      text('arc1', 'print', gold), text('arc2', 'print ink', ink));
   }
 
   function createStage(root, { onMove, onDeal, print }) {
     const layer = el('div', { class: 'layer' }), rings = el('div', { class: 'layer' }), notes = el('div', { class: 'layer' });
     const tray = el('div', { class: 'tray' }), shoe = el('div', { class: 'shoe' }), cursor = el('div', { class: 'cursor', hidden: true });
     const buttons = {}, bar = el('div', { class: 'table-buttons' });
-    for (const m of ['stand', 'hit', 'double', 'split']) bar.append(buttons[m] = el('button', { type: 'button', disabled: true, onclick: () => onMove(m) }, MOVES[m]));
+    for (const m of ['stand', 'hit', 'double', 'split']) bar.append(buttons[m] = el('button', { type: 'button', disabled: true, 'data-move': m, onclick: () => onMove(m) }, MOVES[m]));
     bar.append(buttons.deal = el('button', { type: 'button', class: 'deal', onclick: () => onDeal() }, 'Deal'));
     root.replaceChildren(felt(print), tray, shoe, rings, layer, notes, bar, cursor);
 
