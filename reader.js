@@ -320,13 +320,17 @@
   const BADGE_COLOURS = { // what each badge colour means
     waiting: [120, 190, 230], won: [5, 185, 10], lost: [5, 90, 170], bust: [235, 5, 5], blackjack: [255, 190, 5],
   };
-  function readBadge(v, cx, cy, side, model) {
+  // Your 10/20 is the widest total and starts closer to the cards. The dealer never shows it, and
+  // looking that far there picks up marks beside the total.
+  const WIDEST = 30;
+  function readBadge(v, cx, cy, side, model, room = 22) {
     // Soft totals such as 8/18 make a wider badge, growing away from the cards.
-    const W = 84, H = 34, x0 = side < 0 ? cx + 22 - W : cx - 22;
+    // `room` is how far to look on the side of the cards.
+    const W = 62 + room, H = 34, x0 = side < 0 ? cx + room - W : cx - room;
     const g = v.grid(x0, cy - H / 2, W, H, 1);
     const white = new Uint8Array(W * H);
     // Fill colour of the middle of the badge, leaving the white digits out.
-    const mid = side < 0 ? W - 22 : 22;
+    const mid = side < 0 ? W - room : room;
     const fills = [];
     for (let y = 0; y < H; y++) for (let x = mid - 14; x < mid + 14; x++) {
       const i = (y * W + x) * 3, lo = Math.min(g[i], g[i + 1], g[i + 2]), hi = Math.max(g[i], g[i + 1], g[i + 2]);
@@ -624,8 +628,8 @@
       if (start) r.l = start;
       const h = readHand(v, PLAYER, r.l, r.r, model, sign);
       if (h.cards.every((c) => c.state === 'covered')) continue;
-      h.badge = sign ? null : readBadge(v, h.r + 28, 522, 1, model);
-      if (!h.badge && !sign) h.badge = readBadge(v, h.l - 27, 522, -1, model);
+      h.badge = sign ? null : readBadge(v, h.r + 28, 522, 1, model, WIDEST);
+      if (!h.badge && !sign) h.badge = readBadge(v, h.l - 27, 522, -1, model, WIDEST);
       out.hands.push(h);
     }
     // A second chip stack beside the first means the bet was doubled. After a split the other hand's

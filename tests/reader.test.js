@@ -260,6 +260,14 @@ test('reads all the dealer’s cards, also the fifth and sixth', () => {
   assert.deepEqual(t.hands.map((h) => h.cards.map((c) => c.rank + c.suit)), [['4c', '5h', '6h']]);
 });
 
+test('reads all of 10/20, the widest total', () => {
+  const img = shot('ten-twenty'), at = R.locate(img);
+  for (const off of [-2, -1, 0, 1, 2]) {
+    const t = R.read(img, { ...at, x: at.x + off * at.k }, MODEL);
+    assert.deepEqual([t.hands[0].badge.text, R.badgeTotal(t.hands[0].badge), t.dealer.badge.text], ['10/20', 20, '2'], `moved by ${off}`);
+  }
+});
+
 test('the sign over your blackjack is not the dealer’s total', () => {
   const t = look('blackjack-sign');
   assert.deepEqual(t.dealer.cards.map((c) => c.rank + c.suit), ['Qh', '8c']);
