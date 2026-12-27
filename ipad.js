@@ -7,7 +7,7 @@
 
   const REST = [1100, 868]; // empty carpet above the buttons. A pointer left on a button would hide its word.
 
-  // picture(): { at, frame, live }. look(): { reading, state, view }. advise: as for the autopilot.
+  // picture(): { at, frame, live }. look(): { reading, state, view, wager }. advise: as for the autopilot.
   window.Ipad = function createIpad({ picture, look, advise, log = () => {} }) {
     let link = { state: 'off', text: '' }, aim = loadJson('ipad-aim-1'), aiming = null, starting = null, note = '', shown = '', now = null, broke = '', hush = 0, running = false;
 
@@ -18,7 +18,10 @@
       try { await go('press', spot); } catch (e) { log('press', { ...at, sent: false }); throw e; }
       log('press', { ...at, sent: true });
     }
-    const place = (button) => P.aimAt(aim, ...R.BUTTONS[button]);
+    const place = (button) => {
+      const target = button === 'wager' ? R.BETTING.spot : button.startsWith('chip-') ? R.BETTING.chips[Number(button.slice(5))] : R.BUTTONS[button];
+      return P.aimAt(aim, ...target);
+    };
     const presser = P.createPresser({ createAutopilot: window.Autopilot.createAutopilot, advise, press: async (button) => { await press(place(button), { by: 'autopilot', button }); await rest(); } });
     const rest = () => go('point', P.aimAt(aim, ...REST));
     // Your own taps: a click in the picture, or a key. The pointer then leaves the buttons, or it hides their words.
@@ -33,8 +36,9 @@
 
     async function ask(body) {
       const before = link.state;
-      try { link = await api('/api/ipad', body); } catch (e) { link = { state: 'error', text: `The reader window did not answer: ${e.message}` }; }
+      try { link = await api('/api/ipad', body); } catch { link = { state: 'error', lost: true, text: 'The black reader window is closed or not answering. Start it again with “Start live reader”; the iPad then connects by itself.' }; }
       if (link.state !== before) log('ipad', { link: link.state });
+      if (link.state === 'connected' && before !== 'connected') store('ipad-on', 'yes'); // connect again by itself from now on, until you press Disconnect
       if (link.state === 'connected' && before !== 'connected' && !aim) $('ipad').open = true; // one step is still missing
       if (picture().live) draw(); else step(Date.now()); // with a picture, every picture is a step
     }
@@ -120,7 +124,7 @@
       try { await rest(); } catch (e) { if (starting !== mine) return; starting = null; note = `Could not start: ${e.message}`; return draw(); }
       if (starting !== mine) return; // stopped while the pointer was still on its way
       starting = null;
-      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value) });
+      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked });
       step(Date.now()); draw();
     }
     function step(time) {
@@ -147,8 +151,7 @@
       if (!aim) return `${link.text} Now press Set the aim, so I know where the buttons are on it.`;
       if (!bad) return 'Ready. Press Start pressing, or click in the picture yourself.';
       if (bad.id === 'alone') return `I can’t see that both other seats are free, so pressing by itself stays off. ${hand}`;
-      if (reading.contest) return `A tournament is showing. Those hands count against other people, so pressing by itself stays off. ${hand}`;
-      return `I can’t see whether this is a tournament, so pressing by itself stays off. Show the whole table in the window. ${hand}`;
+      return `${bad.stop} ${hand}`;
     }
     const message = () => {
       if (note) return [note, 'bad'];
@@ -168,7 +171,7 @@
       $('ipad-aim').disabled = on || link.state !== 'connected';
       $('ipad-go').textContent = on ? 'Stop (Esc)' : 'Start pressing';
       $('ipad-go').disabled = !on && (!now || !now.ready);
-      $('ipad-hands').disabled = $('ipad-loss').disabled = on;
+      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
       $('ipad-checks').replaceChildren(C.checks(now ? now.rules : []));
       $('view').classList.toggle('aiming', !!aiming && !aiming.check);
       $('view').classList.toggle('tappable', !!aim && !aiming && !on && tick.checked && link.state === 'connected' && picture().live);
@@ -182,12 +185,29 @@
         : [el('span', {}, `Click ${aiming.pairs.length + 1} of ${P.TARGETS.length}: find the pointer on the iPad, then click the same spot in this picture.`)]));
     }
 
+    $('ipad-bet').addEventListener('change', () => {
+      const input = $('ipad-bet');
+      input.value = String(Math.max(1000, Math.min(10000, Math.round(Number(input.value) / 500) * 500 || 1000)));
+      store('ipad-bet', input.value);
+    });
+    const savedBet = Number(load('ipad-bet'));
+    if (savedBet >= 1000 && savedBet <= 10000) $('ipad-bet').value = String(Math.round(savedBet / 500) * 500);
+    $('ipad-follow').checked = load('ipad-follow') === 'yes';
+    $('ipad-follow').addEventListener('change', (e) => { store('ipad-follow', e.target.checked ? 'yes' : 'no'); draw(); });
     for (const k of ['hands', 'loss']) { const s = $(`ipad-${k}`), v = load(`ipad-${k}`); if (v && [...s.options].some((o) => o.value === v)) s.value = v; s.addEventListener('change', () => store(`ipad-${k}`, s.value)); }
-    $('ipad-link').addEventListener('click', () => ask({ do: joined() ? 'stop' : 'start' }));
+    $('ipad-link').addEventListener('click', () => { const on = !joined(); store('ipad-on', on ? 'yes' : 'no'); ask({ do: on ? 'start' : 'stop' }); });
     $('ipad-aim').addEventListener('click', () => { if (aiming) { aiming = null; draw(); } else startAim(!aim); });
     $('ipad-go').addEventListener('click', toggle);
     document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (presser.on || starting) toggle(); else if (aiming) { aiming = null; draw(); } });
-    setInterval(() => { if (joined()) ask(); }, 1000);
+    // When the reader window was closed and opened again, the iPad is connected again without a click.
+    // An error of Bluetooth itself, such as being switched off, waits for you.
+    let again = 0;
+    setInterval(async () => {
+      const wanted = load('ipad-on') === 'yes';
+      if (!joined() && !wanted) return;
+      if (joined() || link.lost) await ask();
+      if (wanted && link.state === 'off' && Date.now() - again > 10000) { again = Date.now(); await ask({ do: 'start' }); }
+    }, 1000);
     ask(); // it may still be connected from before this page was opened again
 
     return { step, finished: (r) => presser.finished(r), halt(reason) { if (presser.on || starting) { broke = ''; presser.stop(reason); } starting = aiming = null; tapper.forget(); step(Date.now()); draw(); } };

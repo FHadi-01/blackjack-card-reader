@@ -15,6 +15,9 @@
   const SECOND = { x: -3, y: 18.5 }; // where that row starts, compared with the first
   // The game's buttons and the player's betting circle.
   const BUTTONS = { stand: [934, 959], hit: [1134, 959], split: [934, 1028], double: [1134, 1028] };
+  // Chip buttons on the rail and the center of the betting circle, in the same table units.
+  // The game offers 1K, 1.5K, 2K, 3K and 5K chips; the autopilot combines them.
+  const BETTING = { spot: [499, 527], chips: { 1000: [373, 584], 1500: [437, 592], 2000: [504, 596], 3000: [571, 592], 5000: [638, 584] } };
   const BUTTON_SIZE = [188, 60];
   const MAY_SAY = { stand: ['STAND', 'CLEAR', 'NO'], hit: ['HIT', 'REPEAT'], split: ['DOUBLE', 'UNDO'], double: ['DOUBLE', 'DEAL'] };
   const SPOT = { x: 499, y: 527, r: 52 };
@@ -143,7 +146,7 @@
   // Best label for a patch that may be off by up to SLACK units each way.
   function match(ink, W, spec, samples) {
     const { w, h } = spec, tries = [], cut = new Float32Array(w * h);
-    for (let dy = 0; dy <= 2 * SLACK; dy++) for (let dx = 0; dx <= 2 * SLACK; dx++) {
+    for (let dy = 0; dy <= ink.length / W - h; dy++) for (let dx = 0; dx <= W - w; dx++) {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cut[y * w + x] = ink[(y + dy) * W + x + dx];
       tries.push(flatten(cut));
     }
@@ -483,7 +486,10 @@
   }
   // The best match of all words counts, but it only has to beat the others that this button can show.
   function nameOfWord(v, text, words, may) {
-    const m = match(wordPatch(v, text, SLACK), WORD.w + 2 * SLACK, WORD, words);
+    // Betting buttons append a chip icon and amount (for example "REPEAT [chip] 4K").
+    // Search a wider strip for the word template instead of centering it on the whole label.
+    const width = WORD.w + 2 * SLACK + 36;
+    const m = match(wordPatch(v, text, SLACK + 18), width, WORD, words);
     const next = Math.max(...may.filter((l) => l !== m.label).map((l) => m.all[l] || 0));
     return may.includes(m.label) && m.score > 0.8 && m.score - next > 0.12 ? m.label : null;
   }
@@ -579,7 +585,7 @@
     return out;
   }
 
-  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance };
+  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BETTING, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Reader = api;
 })(typeof self !== 'undefined' ? self : this);

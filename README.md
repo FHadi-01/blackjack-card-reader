@@ -22,11 +22,22 @@ It needs [Node.js](https://nodejs.org) and a way to show the iPad on this PC:
 4. In the game, leave **ZOOM** at the bottom left unticked. Zoom moves everything, so the reader cannot find the cards; the page tells you when it is on.
 5. Play. Keep the iPad window open and not minimized, with the blue table at least 420 pixels wide, better 600.
 
-A tick beside a total means the cards agree with the total the game shows. If one card cannot be read, it is worked out from that total. If that is not possible, the page asks you once and remembers the answer. Tap any card to correct it.
+A tick beside a total means the cards agree with the total the game shows. If one card cannot be read, it is worked out from that total. If that is not possible, the page asks you once and remembers the answer. Tap any card to correct it. A finished hand can be corrected later: see [your hands](#correct-a-saved-hand).
 
 While the dealer's arm covers the face-up card, its value comes from the small total badge beside it.
 
 **Point at the best move** draws over the iPad picture: a glowing frame on the right button and a ring round your bet with your chances to win, draw and lose. **Say it out loud** speaks the move. It calls a move only when it knows your cards and the dealer's card, your total matches the game's, and it is your turn. When the game offers insurance, it points at **No** or **Yes** and shows the numbers behind that.
+
+### What to bet
+
+While the game waits for your bet, the page says how much to put down, beside the picture and on the betting circle. It weighs your edge on the next hand against your chips:
+
+- **The house has the edge**, which is nearly always: the least this table takes, 1,000 chips. Any bigger bet loses more on average.
+- **You have the edge:** more, up to 10,000, at half of what the Kelly rule gives. With 100,000 chips it takes an edge of about 4% before that is more than 1,000.
+
+### Correct a saved hand
+
+Under **Your hands so far**, press **Edit** beside a hand to change the cards, the result, the bet or the profit. Write cards like `10♠ 7♣` or `10s 7c`; the suit may be left out, and `?` is a card nobody saw. The result and the profit follow the cards until you choose them yourself. All totals, graphs and the card count of this session follow. **Show all hands** lists the older ones too.
 
 ### Card count
 
@@ -48,23 +59,23 @@ The mirrored picture only goes one way. To press buttons, this PC becomes a Blue
 2. At the bottom of the page, open **Press the iPad's buttons from here** and press **Connect the iPad**. On the iPad, open Settings, Bluetooth and tap the name of this PC. Accept the pairing question on both screens.
 3. Go back to the game and press **Set the aim**. The pointer visits the four buttons. If it is on each one, press **Yes, use this**. If not, press **No, let me show you** and click the pointer's place in the picture four times.
 
-The aim is remembered. Set it again after turning the iPad.
+The aim is remembered. Set it again after turning the iPad. If the black window was closed, start it again: the iPad then connects by itself.
 
 **Click to tap:** a click in the picture taps the same place on the iPad. Keys: S stand, H hit, D double, P split, only while that button is lit. Each click or key is one tap. The tick under the picture turns this off.
 
 #### Let it press by itself
 
-> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has been rehearsed on a pretend iPad only. Try it for a few hands and watch it.
+> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has played five whole hands by itself on a real iPad, including No to insurance. Split, Double and Yes to insurance by itself were only tried on a pretend one, so watch it.
 
-Place your first bet by hand; the autopilot repeats that bet. Choose when it must stop, then press **Start pressing**.
+Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**. Choose when it must stop, then press **Start pressing**. At the start of each hand it clears a leftover bet, places yours with the fewest chips, and presses Deal once the game shows it. If the game takes another amount than was meant, it stops after that hand.
 
 It presses only while the picture proves all of this:
 
-- Both other seats are free and no tournament is showing. A tournament counts those hands against other people. While the Star Tournament panel is on the table, pressing by itself stays off; pointing, speaking and your own clicks still work.
+- Both other seats are free. The Star Tournament sidebar does not block autoplay.
 - Your cards, the dealer's card and your total are certain.
 - The words on the buttons are the expected ones, and the button is lit.
 
-After every press it checks that the table did what the button says. If the aim is off, it stops instead of pressing on. It always has a limit on hands and on losses. If the game offers insurance, it shows its advice and waits for you to answer.
+After every press it checks that the table did what the button says. If the aim is off, it stops instead of pressing on. It always has a limit on hands and on losses. If the game offers insurance, it chooses Yes or No from the displayed advice, presses once, and waits for the prompt to clear. It splits when that is the best available move, then plays each active hand.
 
 **To stop it:** press Esc or **Stop**. Esc works only while this page is the window in front. Turning off Bluetooth on the iPad, or closing the black window, also stops it.
 
@@ -82,7 +93,7 @@ Everything stays in the `data` folder on this PC, which is never added to Git:
 | `samples.jsonl` | Cards you named for it |
 | `practice.jsonl` | One line per hand from the practice table. Clearing it on the analysis page renames the old file and keeps it |
 
-`complete: false` marks a round where something was hidden or did not add up. Leave those out when training another reader. `best` in a round is what it would have won in bets with the best move every time, and how that was worked out.
+`edited: true` marks a round you corrected; `read` in it holds what the reader saw at first. `complete: false` marks a round where something was hidden or did not add up. Leave those out when training another reader. `best` in a round is what it would have won in bets with the best move every time, and how that was worked out.
 
 #### The log
 
@@ -101,7 +112,8 @@ Every line has `time`, `session` and `type`. During a hand it also has `hand`, t
 | `split`, `doubled` | You split or doubled |
 | `chips`, `result`, `paid` | The number under your picture changed; how the hand ended; its bet and profit |
 | `ipad`, `aim`, `press`, `pressing` | The Bluetooth mouse: connected, aimed, each press (`by` you or autopilot, `x`, `y`, `sent`), pressing by itself started or stopped |
-| `correction`, `trouble` | You corrected a card; something could not be saved |
+| `wager` | The bet it advised: `bet`, `why`, your `edge` and `chips` |
+| `correction`, `edited`, `trouble` | You corrected a card on the table; you corrected a saved hand; something could not be saved |
 
 ### Limits
 

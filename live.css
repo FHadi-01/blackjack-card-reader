@@ -88,7 +88,8 @@ button.card.unknown { background: #f2b63c; color: #1d1503; }
 .stats dd { margin: 0; font-size: 1.45rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .stats dd small { font-size: .9rem; font-weight: 400; letter-spacing: 0; color: var(--soft); }
 .deck { max-width: 75ch; margin-bottom: 16px; }
-.scroll { overflow-x: auto; }
+.scroll { overflow-x: auto; container-type: inline-size; }
+#reset-status:empty { display: none; }
 .rounds th, .rounds td { padding: 10px 14px 10px 0; font-size: 1rem; text-align: left; white-space: nowrap; }
 .rounds thead th { color: var(--soft); border-top: 0; }
 .rounds td.wrap { white-space: normal; min-width: 220px; }
@@ -96,3 +97,13 @@ button.card.unknown { background: #f2b63c; color: #1d1503; }
 .ipad summary { cursor: pointer; width: max-content; max-width: 100%; }
 .ipad summary h2 { display: inline; }
 .ipad[open] summary { margin-bottom: 8px; }
+.rounds td .edit { min-height: 34px; padding: 4px 12px; font-size: .95rem; }
+.edit-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 16px; align-items: end; position: sticky; left: 4px; box-sizing: border-box; width: calc(100cqw - 8px); max-width: 860px; padding: 6px 0 14px; white-space: normal; } /* as wide as what you see, also when the list is wider */
+.edit-hand .field { display: grid; gap: 5px; }
+.edit-hand .field label { color: var(--soft); font-size: .95rem; }
+.edit-hand input:not([type=checkbox]), .edit-hand select { width: 100%; min-height: 44px; }
+.edit-hand input:not([type=checkbox]), #ipad-bet { min-height: 44px; padding: 9px 12px; border: 1px solid transparent; border-radius: 10px; background: var(--raised); color: var(--fg); font: inherit; font-weight: 500; }
+#ipad-bet { width: 7.5em; margin-inline: 6px; }
+.edit-hand .actions { display: flex; gap: 10px; }
+.edit-hand .actions .primary { margin-left: 0; }
+.edit-hand .status { grid-column: 1 / -1; }

@@ -155,11 +155,58 @@ test('adds up profit and loss in chips', async ({ page }) => {
   await list.getByText('Show the numbers').click();
   await expect(list.locator('tbody tr').first()).toContainText('8,000+8,000+13,000');
   await expect(page.locator('#rounds tbody tr')).toHaveCount(4);
-  await expect(page.locator('#rounds tbody tr').first().locator('td').nth(5)).toHaveText('−1.0 bet');
-  await expect(page.locator('#rounds tbody tr').nth(1).locator('td').nth(4)).toHaveText('8,000');
+  await expect(page.locator('#rounds tbody tr').first().locator('td').nth(6)).toHaveText('−1.0 bet');
+  await expect(page.locator('#rounds tbody tr').nth(1).locator('td').nth(5)).toHaveText('8,000');
   await page.goto(`${site.url}analysis?source=live`);
   await expect(page.locator('#report')).toContainText('+13,000 chips over 3 rounds. 1 round is left out', { timeout: 60000 }); // the first visit works out normal play
   await expect(page.locator('#total')).toHaveText('+1.0 bets'); // every round counts as one bet here
+});
+
+test('a saved hand can be corrected', async ({ page }) => {
+  site.watch(page);
+  saved(round(0, -1, chips(-1, 5000, 45000)), round(1, -1, chips(-1, 8000, 37000)));
+  await page.goto(site.url);
+  const rows = page.locator('#rounds tbody tr'), money = page.locator('#money');
+  await expect(money).toContainText('All time−13,000 chips');
+  await rows.first().getByRole('button', { name: /^Edit/ }).click();
+  const field = (name) => page.getByLabel(name, { exact: true });
+  await field('Your cards').fill('10s 6c 5d');
+  await field('Dealer’s cards').fill('K♠ 9♥');
+  await expect(field('Result')).toHaveValue('won'); // follows the cards
+  await expect(field('Profit in chips')).toHaveValue('8000');
+  await field('Doubled').check();
+  await expect(field('Profit in chips')).toHaveValue('16000');
+  await field('Doubled').uncheck();
+  await field('Result').selectOption('draw'); // your own choice wins
+  await expect(field('Profit in chips')).toHaveValue('0');
+  await field('Your cards').fill('10s 6x');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.edit-hand [role=alert]')).toContainText('can’t read those cards');
+  await field('Your cards').fill('10♠ 6♣ 5♦');
+  await expect(page.locator('.edit-hand [role=alert]')).toBeHidden();
+  const [list, form] = await Promise.all(['.scroll', '.edit-hand'].map((s) => page.locator(s).filter({ has: page.locator('input') }).first().boundingBox()));
+  expect(form.x + form.width).toBeLessThanOrEqual(list.x + list.width + 1); // nothing is cut off
+  if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3, fullPage: true });
+  await field('Your cards').press('Enter');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('10♠ 6♣ 5♦ (21)K♠ 9♥ (19)Won8,000+8,000Corrected by you');
+  await expect(money).toContainText('All time+3,000 chips');
+  await rows.nth(1).getByRole('button', { name: /^Edit/ }).click();
+  await field('Bet in chips').press('Escape'); // leaves it as it was
+  await expect(rows).toHaveCount(2);
+  await page.reload();
+  await expect(rows.first()).toContainText('Won8,000+8,000Corrected by you');
+  await expect(rows.nth(1)).toContainText('−5,000');
+  expect(await site.sideways(page)).toBeLessThanOrEqual(0);
+});
+
+test('lists all hands when asked', async ({ page }) => {
+  site.watch(page);
+  saved(...Array.from({ length: 17 }, (_, i) => round(i, 1)));
+  await page.goto(site.url);
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(15);
+  await page.getByRole('button', { name: 'Show all 17 hands' }).click();
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(17);
 });
 
 test('draws your profit beside the best move every time', async ({ page }) => {
@@ -386,8 +433,8 @@ test('reads the chips on screen and works out the bet, the profit and the card c
     await show('40', 19500, true);
     await expect(page.locator('#rounds tbody tr')).toHaveCount(1);
     await expect(page.locator('#profit')).toHaveText('−8,000');
-    await expect(page.locator('#rounds tbody td').nth(4)).toHaveText('8,000');
-    await expect(page.locator('#rounds tbody td').nth(5)).toHaveText('−8,000');
+    await expect(page.locator('#rounds tbody td').nth(5)).toHaveText('8,000');
+    await expect(page.locator('#rounds tbody td').nth(6)).toHaveText('−8,000');
     await expect(page.locator('#odds')).toContainText('You lost 8,000 chips.');
     await expect(page.locator('#money')).toContainText('Chips now19,500');
     await expect(page.locator('#count dd').first()).toHaveText('4 of 312');

@@ -5,7 +5,6 @@
  * It presses only while all of this is true in the current picture:
  *   - the iPad is connected and the aim has been set
  *   - both other seats are free
- *   - no tournament panel is showing, because those hands count against other people
  *   - the words on the buttons are the expected ones, and the button to press is lit
  * After every press it checks that the table did what the button says. If not, the aim is off
  * and it stops after that one press. Every run has a limit on hands and on losses.
@@ -16,27 +15,44 @@
   const GRACE = { link: 10000, seats: 1500 }; // how long a check may fail before it stops for good, in ms
   const ODD = 1000; // how long the table must disagree with the last press before it stops
   const BLIND = 5000; // how long the buttons may be unreadable before it says so
+  const BET_WAIT = 6000; // how long a new or cleared wager may take to show, counted from the last tap: the mirrored picture is about a second late
+  const REACT = 4500; // how long after a move the same cards are taken for a late picture, not for a new turn
+  const CHIPS = [5000, 3000, 2000, 1500, 1000]; // the chips the game offers
+
+  // The fewest chips that make an amount, largest first, or null.
+  function chipsFor(amount) {
+    const best = [[]];
+    for (let n = 500; n <= amount; n += 500) for (const c of CHIPS) { const rest = best[n / 500 - c / 500]; if (rest && (!best[n / 500] || rest.length + 1 < best[n / 500].length)) best[n / 500] = [c, ...rest]; }
+    const list = amount > 0 && amount % 500 === 0 ? best[amount / 500] : null;
+    return list ? list.slice().sort((a, b) => b - a) : null;
+  }
 
   function createPresser({ createAutopilot, advise, press, settings = {} }) {
     const pilot = createAutopilot({ advise, settings: { think: 700, agree: 4, patience: 5000, tries: 2, ...settings } });
-    let broken = {}, blind = null, busy = false, bets = {}, made = null, why = '', did = '', last = null, wait = '';
+    let insurance = null;
+    let broken = {}, blind = null, busy = false, bets = {}, made = null, why = '', did = '', last = null, wait = '', settling = null, advised = false, placed = null, tapped = false;
 
     const rules = (now) => [
       { id: 'link', text: 'iPad connected', ok: now.connected, grace: GRACE.link, stop: 'The iPad disconnected.' },
       { id: 'aim', text: 'Aim set', ok: now.aimed, grace: 0, stop: 'The aim is missing.' },
       { id: 'alone', text: 'Nobody else at the table', ok: !!now.reading && now.reading.alone === true, grace: GRACE.seats, stop: 'I can’t see that both other seats are free.' },
-      { id: 'contest', text: 'No tournament', ok: !!now.reading && now.reading.contest === false, grace: GRACE.seats, stop: now.reading && now.reading.contest ? 'A tournament is showing. Those hands count against other people, so I don’t press.' : 'I can’t see whether this is a tournament.' },
     ];
 
     // What the autopilot gets to see. Anything unclear becomes "not your turn".
-    function look({ reading, state, view }) {
+    function look({ reading, state, view }, time) {
       if (!reading) return null;
+      // Bet again only once the last hand has been saved. A hand that went out of sight is never saved, so not forever.
+      if (state && state.over) settling = time; else if (state || (settling !== null && time - settling > BET_WAIT)) settling = null;
       const lit = reading.buttons || {}, playing = state && !state.over;
       if (reading.stage === 'bet' && !playing) {
-        wait = state || lit.double || lit.hit ? '' : 'Place your first bet by hand. After that I repeat it.';
-        return { id: `bet ${!!lit.hit} ${!!lit.double}`, betting: !!(lit.double || lit.hit), turn: false, legal: null, active: null, up: null, split: false, hands: [] };
+        if (settling !== null) {
+          wait = 'Waiting for the last hand to finish.';
+          return { id: 'settling', betting: false, turn: false, legal: null, active: null, up: null, split: false, hands: [] };
+        }
+        wait = '';
+        return { id: `bet ${!!lit.stand} ${!!lit.hit} ${!!lit.split} ${!!lit.double}`, betting: true, turn: false, legal: null, active: null, up: null, split: false, hands: [] };
       }
-      wait = state && state.asking ? 'The game is asking about insurance. Answer it yourself; the advice is above.' : '';
+      wait = state && state.asking ? 'Reading the insurance choice.' : '';
       return view && (reading.stage === 'play' ? view : { ...view, turn: false });
     }
 
@@ -54,26 +70,60 @@
       }[made.move];
     }
 
-    function carryOut(action, reading, v, state) {
-      const bet = action.kind === 'deal', lit = reading.buttons || {};
-      // Before a hand the same places say Clear, Repeat, Double and Deal.
-      const button = bet ? (lit.double ? 'double' : 'hit') : action.move;
-      if (reading.stage !== (bet ? 'bet' : 'play') || !lit[button]) return;
-      // Each only once per bet: a press that lands on Double by mistake would double the bet every time.
-      if (bet && button === 'hit') {
-        if (bets.hit && !bets.double) return stop('I pressed Repeat, but Deal did not light up. Please place the bet yourself.');
-        bets = { hit: true };
-      } else if (bet) {
-        if (bets.double) return stop('I pressed Deal, but no hand started. Check your bet, then set the aim again.');
-        bets.double = true;
-      }
-      made = bet ? null : { id: v.id, hand: action.hand, move: action.move, hands: v.hands.length, cards: v.hands[action.hand].cards.length, doubled: !!state.doubled, odd: null };
-      const word = bet ? (button === 'hit' ? 'Repeat' : 'Deal') : action.move[0].toUpperCase() + action.move.slice(1);
-      busy = true;
-      Promise.resolve().then(() => press(button)).then(() => { did = word; }, (e) => stop(`Could not press ${word}: ${e.message}`)).then(() => { busy = false; });
+    function send(button, word) {
+      busy = true; tapped = true;
+      Promise.resolve().then(() => press(button)).then(() => { did = word || button; }, (e) => stop(`Could not press ${word || button}: ${e.message}`)).then(() => { busy = false; });
     }
 
-    // now: { connected, aimed, reading, state, view }. Call once per picture.
+    function placeBet(amount, time) {
+      const chips = chipsFor(amount);
+      if (!chips) return stop(`I cannot make ${amount.toLocaleString()} chips from the table's chip buttons.`);
+      bets = { phase: 'placing', since: time, amount }; placed = amount;
+      wait = `Placing your ${amount.toLocaleString()}-chip bet.`;
+      busy = true; tapped = true;
+      (async () => {
+        for (const chip of chips) {
+          await press(`chip-${chip}`);
+          await press('wager');
+        }
+      })().then(() => { did = `the ${amount.toLocaleString()}-chip bet`; }, (e) => stop(`Could not place the ${amount.toLocaleString()}-chip bet: ${e.message}`)).then(() => { busy = false; });
+    }
+
+    function carryOut(action, reading, v, state, time, wager) {
+      const bet = action.kind === 'deal', lit = reading.buttons || {};
+      if (bet) {
+        const amount = advised ? wager : action.bet;
+        if (amount === 0) return stop('There are not enough chips left for the smallest bet.');
+        if (!amount) { wait = 'Working out the next bet.'; pilot.again(); return; }
+        // Repeat may stay enabled from the previous hand even when the felt is empty.
+        // Clear is the only control that proves chips are currently on the betting spot.
+        const hasWager = !!lit.stand;
+        if (bets.phase === 'placing') return;
+        if (bets.phase === 'clearing') return;
+        if (bets.phase === 'dealing') return;
+        if (bets.phase === 'placed') {
+          if (!lit.double) return;
+          bets.phase = 'dealing'; bets.since = time;
+          send('double', 'Deal');
+          return;
+        }
+        if (hasWager) {
+          if (!lit.stand) return stop('I can see a previous wager but cannot clear it safely.');
+          bets = { phase: 'clearing', since: time, amount };
+          wait = 'Clearing the previous wager.';
+          send('stand', 'Clear');
+          return;
+        }
+        placeBet(amount, time);
+        return;
+      }
+      const button = action.move;
+      if (reading.stage !== (bet ? 'bet' : 'play') || !lit[button]) return;
+      made = bet ? null : { id: v.id, hand: action.hand, move: action.move, hands: v.hands.length, cards: v.hands[action.hand].cards.length, doubled: !!state.doubled, odd: null, at: time };
+      send(button, action.move[0].toUpperCase() + action.move.slice(1));
+    }
+
+    // now: { connected, aimed, reading, state, view, wager }. Call once per picture. wager: the advised bet, or null.
     function step(now, time) {
       const list = rules(now), bad = list.filter((r) => !r.ok);
       for (const r of list) if (r.ok) delete broken[r.id]; else if (!(r.id in broken)) broken[r.id] = time;
@@ -81,17 +131,59 @@
         const over = bad.find((r) => time - broken[r.id] >= r.grace);
         if (over) stop(over.stop);
       }
-      const v = look(now);
+      // The clock for an answer starts when the last tap has gone out, not when the first one was planned.
+      if (tapped && !busy) { tapped = false; if (bets.phase) bets.since = time; if (made) made.at = time; if (insurance && insurance.sent) insurance.at = time; }
+      const v = look(now, time);
+      const lit = now.reading && now.reading.buttons || {}, hasWager = !!lit.stand;
+      if (now.reading && now.reading.stage === 'bet' && bets.phase === 'clearing') {
+        if (!hasWager) { bets = {}; wait = ''; }
+        else if (time - bets.since > BET_WAIT) stop('The previous wager did not clear. Check the table and restart pressing.');
+      } else if (now.reading && now.reading.stage === 'bet' && bets.phase === 'placing' && !busy) {
+        if (hasWager) { bets.phase = 'placed'; bets.since = time; wait = 'The selected bet is on the table.'; }
+        else if (time - bets.since > BET_WAIT) stop(`I could not see the ${bets.amount.toLocaleString()}-chip bet on the table. Check the chip buttons and restart pressing.`);
+      } else if (now.reading && now.reading.stage === 'bet' && bets.phase === 'placed') {
+        if (lit.double) wait = 'The selected bet is on the table.';
+        else if (time - bets.since > BET_WAIT) stop('The Deal button did not light up after the selected bet.');
+      } else if (now.reading && now.reading.stage === 'bet' && bets.phase === 'dealing') {
+        if (time - bets.since > BET_WAIT) stop('Deal did not start a hand. Check the table and restart pressing.');
+      }
       if (now.reading && !now.reading.stage) { if (blind === null) blind = time; } else blind = null;
       if (blind !== null && time - blind >= BLIND) wait = 'I can’t read the buttons. Make the iPad window bigger, or answer the game if it is asking you something.';
       if (v && !v.betting) bets = {};
       if (!missed(v, now.state)) { if (made) made.odd = null; } else if (made.odd === null) made.odd = time;
       else if (pilot.on && time - made.odd >= ODD) stop(`I pressed ${did || made.move}, but the table did something else. Please set the aim again.`);
       const odd = pilot.on && made && made.odd !== null; // press nothing more until that is clear
-      if (!busy && !odd && (!bad.length || !pilot.on)) {
+      // Until the table has answered the last move, the same cards are an old picture. A flicker in it must not send that move twice.
+      const late = pilot.on && made && v && !v.betting && v.id === made.id && v.active === made.hand && v.hands.length === made.hands && v.hands[made.hand].cards.length === made.cards && time - made.at < REACT;
+      // Insurance uses the Stand/Hit positions for No/Yes. Confirm the prompt and advice,
+      // then send exactly once per hand, even if the mirrored picture flickers afterwards.
+      const asking = now.reading && now.reading.stage === 'insure' && now.state && now.state.asking;
+      if (insurance && v && v.id !== insurance.id) insurance = null;
+      if (asking) {
+        made = null;
+        const side = now.insurance, button = side && typeof side.take === 'boolean' ? (side.take ? 'hit' : 'stand') : null;
+        const confirmed = v && v.up === 'A' && side && Number.isFinite(side.chance) && button && lit[button] && !bad.length;
+        if (insurance && insurance.sent) {
+          wait = 'Waiting for the insurance answer to register.';
+          if (pilot.on && !busy && time - insurance.at > BET_WAIT) stop('The insurance answer did not register. Check the table and restart pressing.');
+        } else if (!confirmed) {
+          insurance = null;
+          wait = 'Waiting for a clear insurance prompt and advice.';
+        } else {
+          if (!insurance || insurance.button !== button) insurance = { id: v.id, button, at: time, frames: 0, sent: false };
+          insurance.frames++;
+          wait = `Choosing ${button === 'hit' ? 'Yes' : 'No'} for insurance.`;
+          if (pilot.on && !busy && insurance.frames >= pilot.set.agree && time - insurance.at >= pilot.set.think) {
+            insurance.sent = true; insurance.at = time;
+            pilot.again();
+            send(button, button === 'hit' ? 'Yes (insurance)' : 'No (insurance)');
+          }
+        }
+      } else if (insurance && !insurance.sent) insurance = null;
+      if (!asking && !busy && !odd && !late && (!bad.length || !pilot.on)) {
         const was = pilot.on;
         last = pilot.step(v, time);
-        if (last.action) carryOut(last.action, now.reading, v, now.state);
+        if (last.action) carryOut(last.action, now.reading, v, now.state, time, now.wager);
         if (was && !last.on) why = last.why;
       }
       return { on: pilot.on, why, did, wait, rules: list, ready: !bad.length, blocked: bad.length ? bad[0].stop : '', tally: last ? last.tally : { rounds: 0, net: 0, moves: 0 } };
@@ -99,17 +191,24 @@
 
     return {
       step, stop,
-      start(now, { hands, loss }) {
+      start(now, { hands, loss, bet, follow = false }) { // follow: bet what is advised for each hand
         const bad = rules(now).find((r) => !r.ok);
         if (bad) { why = bad.stop; return false; }
         pilot.set.maxRounds = Math.max(1, Math.min(MOST.hands, Math.round(hands) || 25));
         pilot.set.stopLoss = Math.max(1, Math.min(MOST.loss, Math.round(loss) || 10));
-        broken = {}; blind = null; bets = {}; made = null; why = ''; did = '';
+        pilot.set.betAmount = Math.max(1000, Math.min(10000, Math.round(Number(bet) / 500) * 500 || 1000)); advised = !!follow;
+        insurance = null; broken = {}; blind = null; bets = {}; made = null; why = ''; did = ''; settling = null; placed = null; tapped = false;
         pilot.start();
         return true;
       },
       // A result that could not be read counts as a loss, so the limit can only stop too early.
-      finished(record) { bets = {}; if (pilot.on) pilot.finished(record.hands.reduce((a, h) => a + (h.net === null || h.net === undefined ? (h.doubled ? -2 : -1) : h.net), 0)); },
+      finished(record) {
+        bets = {}; settling = null;
+        if (!pilot.on) return;
+        // The chips tell what was really bet. A tap that did not count must not be repeated all evening.
+        if (placed && typeof record.bet === 'number' && record.bet !== placed) stop(`I meant to bet ${placed.toLocaleString('en-US')} chips, but the game took ${record.bet.toLocaleString('en-US')}. Please check the chip buttons.`);
+        pilot.finished(record.hands.reduce((a, h) => a + (h.net === null || h.net === undefined ? (h.doubled ? -2 : -1) : h.net), 0));
+      },
       get on() { return pilot.on; },
     };
   }
@@ -187,7 +286,7 @@
     };
   }
 
-  const api = { createPresser, solveAim, aimAt, TARGETS, MOST, USUAL, createTapper };
+  const api = { createPresser, chipsFor, solveAim, aimAt, TARGETS, MOST, USUAL, createTapper };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Presser = api;
 })(typeof self !== 'undefined' ? self : this);

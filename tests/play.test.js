@@ -205,3 +205,10 @@ test('the fairness test knows fair from rigged', () => {
   assert.ok(Math.abs(S.chiTail(7.815, 3) - 0.05) < 1e-4);
   assert.ok(S.chiTail(80, 12) < 1e-9);
 });
+
+test('the advised bet is the least while the house has the edge, and never more than the chips allow', () => {
+  const bet = (edge, chips) => { const w = A.wager({ edge, chips }); return w && [w.bet, w.why]; };
+  assert.deepEqual([bet(-0.005, 72000), bet(0, 72000), bet(0.01, 72000), bet(0.02, 1e6), bet(0.05, 1e7)], [[1000, 'house'], [1000, 'house'], [1000, 'small'], [7500, 'yours'], [10000, 'yours']]);
+  assert.deepEqual([bet(0.02, null), bet(-0.01, 900), bet(null, 72000)], [[1000, 'unread'], [0, 'short'], null]);
+  for (let chips = 1000; chips < 2e6; chips *= 1.7) for (const e of [0.001, 0.01, 0.03, 0.2]) { const [b] = bet(e, chips); assert.ok(b % 500 === 0 && b >= 1000 && b <= Math.min(10000, chips)); }
+});

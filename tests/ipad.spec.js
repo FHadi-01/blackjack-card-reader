@@ -26,8 +26,8 @@ const spot = (page) => page.evaluate(() => {
 
 test.beforeEach(() => { mouse.now = { state: 'off', text: '' }; mouse.log.length = 0; });
 
-test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops for a tournament', async () => {
-  test.setTimeout(120000);
+test('aims, plays five hands by itself with an 8,000 bet, with the tournament sidebar visible', async () => {
+  test.setTimeout(170000);
   const browser = await pretend.open(chromium), timers = [];
   let over = false;
   try {
@@ -38,7 +38,7 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
     await ipad.evaluate(() => { let n = 0; setInterval(() => { document.getElementById('clock').textContent = ++n % 10; }, 250); });
     const shots = Object.fromEntries(['bet', 'turn', '21', '19'].map((n) => [n, where(n)]));
     // lit: which betting buttons are bright. contest: whether the tournament panel is showing.
-    const screen = { name: 'bet', lit: ['hit'], contest: false };
+    const screen = { name: 'bet', lit: [], contest: true };
     const show = (change = {}) => ipad.evaluate(async ([shots, s, AT, buttons, H, W]) => {
       // Drawn out of sight first: a real screen never shows a half-finished picture.
       const hidden = document.createElement('canvas'); hidden.width = W; hidden.height = H;
@@ -61,10 +61,13 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
       }
       document.getElementById('c').getContext('2d').drawImage(hidden, 0, 0);
     }, [shots, Object.assign(screen, change), AT, R.BUTTONS, H, W]);
-    const button = (x, y) => Object.keys(R.BUTTONS).find((b) => { const [ux, uy] = [(x * W - AT.x) / AT.k, (y * H - AT.y) / AT.k]; return Math.abs(ux - R.BUTTONS[b][0]) < 90 && Math.abs(uy - R.BUTTONS[b][1]) < 26; }) || 'missed';
+    const button = (x, y) => {
+      const [ux, uy] = [(x * W - AT.x) / AT.k, (y * H - AT.y) / AT.k];
+      const targets = [...Object.entries(R.BUTTONS), ...Object.entries(R.BETTING.chips).map(([n, p]) => [`chip-${n}`, p]), ['wager', R.BETTING.spot]];
+      return targets.find(([, [tx, ty]]) => Math.abs(ux - tx) < 28 && Math.abs(uy - ty) < 28)?.[0] || 'missed';
+    };
 
-    const pressed = [];
-    let hands = 0;
+    const pressed = [], LAG = 900; // the mirrored picture of a real iPad is this late, in ms
     const later = (ms, change) => timers.push(setTimeout(() => show(change()).catch((e) => { if (!over) throw e; }), ms));
     let slow = 0;
     mouse.act = async (what, x, y) => {
@@ -73,10 +76,11 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
       if (what !== 'press') return;
       const b = button(x, y);
       pressed.push(`${screen.name} ${b}`);
-      if (screen.name === 'bet' && !screen.lit.includes(b)) return; // a dimmed button does nothing
-      if (screen.name === 'bet' && b === 'hit') await show({ lit: ['double'] });
-      else if (screen.name === 'bet' && b === 'double') await show({ name: '21' }); // 7 and ace against 2
-      else if (screen.name === '21') { hands++; later(300, () => ({ name: '19' })); later(1900, () => ({ name: 'bet', lit: ['hit'], contest: hands === 2 })); }
+      if (screen.name === 'bet' && b.startsWith('chip-')) return;
+      if (screen.name === 'bet' && b === 'wager') later(LAG, () => ({ lit: ['stand', 'hit', 'split', 'double'] }));
+      else if (screen.name === 'bet' && b === 'stand') later(LAG, () => ({ lit: [] }));
+      else if (screen.name === 'bet' && b === 'double' && screen.lit.includes('double')) later(LAG, () => ({ name: '21' })); // 7 and ace against 2
+      else if (screen.name === '21') { later(LAG + 300, () => ({ name: '19' })); later(LAG + 1900, () => ({ name: 'bet', lit: [] })); }
     };
     await show();
 
@@ -111,21 +115,28 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
     console.log('pointer seen at', JSON.stringify(spots.map((p) => p.map((n) => Number(n.toFixed(3))))), 'picture', await page.evaluate(() => { const v = document.getElementById('view'); return `${v.width}x${v.height}`; }));
 
     await expect(go).toBeEnabled();
+    await expect(page.locator('#odds')).toContainText('Bet 1,000'); // the advice while the game waits for a bet
+    await expect(page.locator('#hud')).toHaveText('Bet 1,000');
+    await page.locator('#ipad-bet').fill('8000');
+    await page.locator('#ipad-hands').selectOption('5');
     await go.click();
-    await expect.poll(() => pressed.length, { timeout: 40000 }).toBeGreaterThanOrEqual(4);
+    await expect.poll(() => pressed.length, { timeout: 40000 }).toBeGreaterThanOrEqual(5);
     // Your own clicks and keys send nothing while it presses by itself.
     await page.locator('#view').click({ position: { x: 200, y: 200 } });
     await expect(page.locator('#tap-note')).toHaveText('The autopilot is pressing. Press Stop or Esc first.');
     await page.keyboard.press('h');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-play.png`, fullPage: true });
-    await expect(page.locator('#ipad-status')).toContainText('A tournament is showing', { timeout: 40000 });
-    const round = ['bet hit', 'bet double', '21 stand'];
-    expect(pressed).toEqual([...round, ...round]);
-    await expect(go).toBeDisabled();
-    await expect.poll(() => site.lines('rounds.jsonl').map((r) => r.hands[0].net)).toEqual([1, 1]);
+    await expect(page.locator('#ipad-status')).toContainText('Played 5 hands, as you asked.', { timeout: 110000 });
+    expect(pressed).toEqual(Array(5).fill(['bet chip-5000', 'bet wager', 'bet chip-3000', 'bet wager', 'bet double', '21 stand']).flat());
+    expect(new Map(site.lines('rounds.jsonl').map((r) => [r.id, r.hands[0].net]))).toEqual(new Map(site.lines('rounds.jsonl').map((r) => [r.id, 1])));
+    await expect(page.locator('#rounds tbody tr')).toHaveCount(5);
+    await expect(page.locator('#rounds tbody tr').first()).toContainText('Won');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-five.png`, fullPage: true });
 
-    // Esc stops at once, and nothing is pressed afterwards: while it is still starting, and while it runs.
-    await show({ contest: false });
+    // The sidebar stays visible, including when restarting after the hand limit.
+    await expect(go).toBeEnabled();
+
+    // Esc stops at once, and nothing is pressed afterwards.
     for (const running of [false, true]) {
       await expect(go).toBeEnabled();
       slow = running ? 0 : 400;
@@ -141,7 +152,7 @@ test('aims, presses Repeat, Deal and the best move on a pretend iPad, and stops 
   } finally { over = true; timers.forEach(clearTimeout); await browser.close(); }
 });
 
-test('a click in the picture or a key is one tap on the iPad, also while a tournament keeps the autopilot off', async () => {
+test('a click in the picture or a key is one tap on the iPad, with the tournament sidebar visible', async () => {
   test.setTimeout(90000);
   const browser = await pretend.open(chromium);
   try {
@@ -184,9 +195,8 @@ test('a click in the picture or a key is one tap on the iPad, also while a tourn
     await expect(note).toContainText('Done. A click in this picture now taps the iPad.');
     expect(taps).toEqual([]);
 
-    await expect(status).toContainText('A tournament is showing');
-    await expect(status).toContainText('click it in the picture');
-    await expect(go).toBeDisabled();
+    await expect(status).toContainText('Ready.');
+    await expect(go).toBeEnabled();
     await view.click({ position: await at(0.75, 0.88) }); // Stand
     await expect.poll(() => taps.length, { timeout: 15000 }).toBe(1);
     expect(near(taps[0], 0.75, 0.88), `landed at ${taps[0]}`).toBe(true);
@@ -239,5 +249,48 @@ test('a click in the picture or a key is one tap on the iPad, also while a tourn
     const file = fs.readdirSync(site.file('.')).find((f) => f.startsWith('log-')), log = site.lines(file);
     expect(log.filter((e) => e.type === 'press').map((e) => [e.by, e.sent])).toEqual([['you', true], ['you', true], ['you', true], ['you', false]]);
     expect(log.map((e) => e.type)).toContain('aim');
+  } finally { await browser.close(); }
+});
+
+
+test('answers insurance from the displayed advice and saves the finished hand', async () => {
+  test.setTimeout(90000);
+  const browser = await pretend.open(chromium);
+  try {
+    const context = await browser.newContext({ viewport: { width: 1240, height: 940 } }), ipad = await context.newPage();
+    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111"><canvas id="c" width="1376" height="1032" style="width:100%"></canvas><b id="clock"></b>');
+    await ipad.evaluate(() => { let n = 0; setInterval(() => { document.getElementById('clock').textContent = ++n; }, 250); });
+    const show = (name) => ipad.evaluate(async (shot) => {
+      const x = document.getElementById('c').getContext('2d'), i = new Image(), f = 0.932 / shot.k;
+      x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#111'; x.fillRect(0, 0, 1376, 1032);
+      i.src = shot.src; await i.decode(); x.setTransform(f, 0, 0, f, 222 - shot.x * f, 13.66 - shot.y * f); x.drawImage(i, 0, 0);
+    }, where(name));
+    await show('bet');
+    const taps = [];
+    mouse.act = async (what, x, y) => { if (what === 'press') taps.push([x, y]); };
+    const page = await context.newPage(); site.watch(page);
+    await page.goto(site.url); await pretend.choose(expect, page, ipad);
+    await page.locator('#ipad summary').click();
+    await page.getByRole('button', { name: 'Connect the iPad' }).click();
+    await page.locator('#ipad-aim').click();
+    await expect(page.locator('#aim-help')).toContainText('Is it on each one?');
+    await page.getByRole('button', { name: 'Yes, use this' }).click();
+    await show('39');
+    await expect(page.locator('#odds')).toContainText('No insurance');
+    await page.locator('#ipad-hands').selectOption('1');
+    await page.getByRole('button', { name: 'Start pressing' }).click();
+    await expect.poll(() => taps.length).toBe(1);
+    const target = P.aimAt(P.USUAL, ...R.BUTTONS.stand);
+    expect(Math.hypot(taps[0][0] - target[0], taps[0][1] - target[1])).toBeLessThan(0.001);
+    await page.waitForTimeout(1600); // delayed picture must not repeat No
+    expect(taps.length).toBe(1);
+    await show('40');
+    await expect(page.locator('#odds')).toContainText('Lost');
+    await show('bet');
+    await expect(page.locator('#rounds tbody tr')).toHaveCount(1);
+    await expect(page.locator('#rounds tbody tr')).toContainText('Lost');
+    await show('bet');
+    await expect(page.locator('#ipad-status')).toContainText('Played 1 hand, as you asked.');
+    expect(taps.length).toBe(1);
   } finally { await browser.close(); }
 });

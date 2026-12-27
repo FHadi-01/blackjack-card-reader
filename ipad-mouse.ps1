@@ -118,15 +118,17 @@ try {
     if (-not @($sent | Where-Object { "$($_.Status)" -eq 'Success' }).Count) { throw 'The iPad did not take it.' }
     Start-Sleep -Milliseconds 30
   }
+  # 0.0 and 1.0, not 0 and 1: with a whole number, Max and Min round the other one too, and every place becomes a corner.
+  function Get-Place([double]$part) { [int][math]::Round([math]::Min(1.0, [math]::Max(0.0, $part)) * 32767) }
   function Invoke-Pointer($what, $fx, $fy) {
     if (-not (Get-Ipad)) { throw 'The iPad is not connected.' }
-    $x = [int][math]::Round([math]::Min(1, [math]::Max(0, $fx)) * 32767); $y = [int][math]::Round([math]::Min(1, [math]::Max(0, $fy)) * 32767)
+    $x = Get-Place $fx; $y = Get-Place $fy
     # The same place twice in a row counts as no movement, so step aside first.
     if ("$x,$y" -eq $script:last) { Send ([math]::Abs($x - 8)) $y 0 }
     Send $x $y 0; $script:last = "$x,$y"
     if ($what -eq 'press') {
       Start-Sleep -Milliseconds 120
-      try { Send $x $y 1; Start-Sleep -Milliseconds 70 } finally { Send $x $y 0 } # never leave the button down
+      try { Send $x $y 1; Start-Sleep -Milliseconds 90 } finally { Send $x $y 0 } # never leave the button down
     }
   }
 

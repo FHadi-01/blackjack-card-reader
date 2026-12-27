@@ -508,3 +508,28 @@ test('insurance when the count cannot be right', () => {
   assert.deepEqual(T.insurance({ hand, seen: Array(97).fill('K') }), plain);
   assert.ok(T.insurance({ hand, seen: Array(40).fill('K') }).chance < plain.chance);
 });
+
+test('cards can be typed in several ways', () => {
+  for (const [text, cards] of [['10s 7c', ['10s', '7c']], ['10♠ 7♣', ['10s', '7c']], ['a, K', ['A', 'K']], ['10♠7♣Ah', ['10s', '7c', 'Ah']], ['T 9', ['10', '9']], ['? 9D', ['?', '9d']], ['', []]]) assert.deepEqual(T.readCards(text), cards, text);
+  for (const text of ['11', 'x', '1 7', '10s 7z', '-']) assert.equal(T.readCards(text), null, text);
+});
+
+test('the cards tell the result, or that they do not', () => {
+  const of = (mine, dealer, split = false) => T.outcome([mine.split(' ')], dealer.split(' '), split)[0];
+  assert.deepEqual([of('10 7', 'K 9'), of('10 9', 'K 7'), of('10 7', 'K 7'), of('10 7 K', 'K 6'), of('A K', '10 9'), of('A K', 'A K'), of('A K', '10 9', true), of('5 6 K', 'A K'), of('10 7', 'K 6 9')], ['lost', 'won', 'draw', 'lost', 'blackjack', 'draw', 'won', 'lost', 'won']);
+  assert.deepEqual([of('10 7', 'K 6'), of('10 7', 'K'), of('10 ?', 'K 9')], [null, null, null]); // the dealer was not done, or a card was not seen
+});
+
+test('a corrected hand is worked out again and keeps what was first read', () => {
+  const B = require('../engine.js');
+  const rec = { id: 'x', session: 's', start: 1, hands: [{ cards: ['10s', '7c'], total: 17, result: 'lost', doubled: false, net: -1 }], split: false, dealer: { cards: ['Ks', '9h'], total: 19 }, up: 'K', emptyTray: false, complete: false, problems: ['odd'], moves: [], best: { net: -1, how: 'played' }, bet: 8000, profit: -8000, balance: 80000 };
+  const change = { hands: [{ cards: ['10s', '6c', '5d'], result: 'won', doubled: false }], dealer: ['Ks', '9h'], bet: 8000, profit: 8000 };
+  const a = T.amend(B, B.DEFAULT_RULES, rec, change);
+  assert.deepEqual([a.id, a.start, a.hands[0].total, a.hands[0].net, a.profit, a.complete, a.edited, a.problems], ['x', 1, 21, 1, 8000, true, true, []]);
+  assert.deepEqual(a.moves.map((m) => [m.move, m.best]), [['hit', 'hit']]);
+  assert.deepEqual([a.read.hands[0].cards, a.read.profit, a.read.problems], [['10s', '7c'], -8000, ['odd']]);
+  assert.equal(rec.profit, -8000); // the old one is left alone
+  const b = T.amend(B, B.DEFAULT_RULES, a, { ...change, hands: [{ cards: ['10s', '?'], result: '', doubled: true }], bet: null, profit: null });
+  assert.deepEqual([b.hands[0].total, b.hands[0].result, b.hands[0].net, b.complete, b.bet, b.read.profit], [null, null, null, false, null, -8000]);
+  assert.deepEqual([T.summary([a]).won, T.money([a]).total, T.latest([rec, a]).length], [1, 8000, 1]);
+});

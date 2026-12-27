@@ -18,47 +18,135 @@ const NONE = { stand: false, hit: false, split: false, double: false };
 
 // A table that follows the real game's screens: Repeat, then Deal, then the hand.
 // slip: where a press lands when the aim is off, such as { stand: 'split' }.
-function rehearsal({ change = () => {}, fail, react = true, slip = {}, seed = 5 } = {}) {
+function rehearsal({ change = () => {}, fail, react = true, slip = {}, seed = 5, takes = 1, wager = null, initialBet = false, repeatAvailable = false } = {}) {
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-  const game = G.createGame({ T, rules: RULES, mode: 'fresh', random }), pressed = [], records = [], landed = []; // landed: wrong presses that did something
-  let hand = null, placed = false, id = 0, time = 0, saved = true, still = 0; // still: pictures that show the finished hand
+  const game = G.createGame({ T, rules: RULES, mode: 'fresh', random }), pressed = [], records = [], landed = [], bets = []; // landed: wrong presses that did something
+  let hand = null, placed = initialBet, amount = initialBet ? 1000 : 0, selected = 0, id = 0, time = 0, saved = true, still = 0; // still: pictures that show the finished hand
   const presser = P.createPresser({
     createAutopilot, advise: (v, i) => T.advise(B, RULES, { hand: v.hands[i].cards, up: v.up, others: v.hands.filter((_, k) => k !== i).flatMap((h) => h.cards), split: v.split }),
     press: async (b) => {
       if (fail) throw new Error(fail);
       const betting = !hand || (hand.over && !still);
-      pressed.push(betting ? { hit: 'REPEAT', double: 'DEAL' }[b] || `WRONG ${b}` : b);
+      pressed.push(betting ? ({ stand: 'CLEAR', hit: 'REPEAT', split: 'DOUBLE 8K', double: 'DEAL' }[b] || b.toUpperCase()) : b);
       if (!react || (betting && b === 'double' && react === 'not Deal')) return;
       if (!betting && slip[b]) { if (hand.legal[slip[b]]) { hand = game.act(slip[b]); landed.push(slip[b]); } still = hand.over ? 10 : 0; return; }
       if (!betting) { assert.ok(hand.legal[b], `${b} was not on offer`); hand = game.act(b); still = hand.over ? 10 : 0; return; }
-      if (b === 'hit') placed = true; else { assert.ok(placed); hand = game.deal(1); id++; placed = false; saved = false; still = hand.over ? 10 : 0; }
+      if (b.startsWith('chip-')) selected = Number(b.slice(5));
+      else if (b === 'wager') { amount += selected * takes; placed = amount > 0; }
+      else if (b === 'stand') { placed = false; amount = 0; }
+      else { assert.equal(b, 'double'); assert.ok(placed); hand = game.deal(1); id++; bets.push(amount); placed = false; amount = 0; saved = false; still = hand.over ? 10 : 0; }
     },
   });
   function now() {
     const betting = !hand || (hand.over && !still);
     if (still) still--;
-    const buttons = betting ? { ...NONE, hit: !placed, double: placed } : hand.legal;
-    const n = { connected: true, aimed: true, reading: { stage: betting ? 'bet' : 'play', buttons, alone: true, contest: false }, state: betting ? null : { over: hand.over, doubled: hand.hands.length === 1 && hand.hands[0].doubled, hands: hand.hands.map(() => ({ kind: null })) },
+    const buttons = betting ? (placed ? { stand: true, hit: true, split: true, double: true } : repeatAvailable ? { ...NONE, hit: true } : NONE) : hand.legal;
+    const n = { connected: true, aimed: true, wager: typeof wager === 'function' ? wager(records.length) : wager, reading: { stage: betting ? 'bet' : 'play', buttons, alone: true, contest: false }, state: betting ? null : { over: hand.over, doubled: hand.hands.length === 1 && hand.hands[0].doubled, hands: hand.hands.map(() => ({ kind: null })) },
       view: betting ? null : { id, betting: false, turn: hand.turn, legal: hand.legal, active: hand.active, up: hand.up.rank, split: hand.split, hands: hand.hands.map((h) => ({ cards: h.cards.map((c) => c.rank), known: true, check: 'agrees' })) } };
     change(n, { pressed, records, time });
     return n;
   }
   async function tick() {
-    if (hand && hand.over && !still && !saved) { saved = true; const r = game.record(); records.push(r); presser.finished(r); }
+    if (hand && hand.over && !still && !saved) { saved = true; const r = { ...game.record(), bet: bets.at(-1) }; records.push(r); presser.finished(r); }
     const s = presser.step(now(), (time += 160)); await settle(); return s;
   }
-  return { presser, pressed, records, landed, now, tick, async run(most = 4000) { let s; for (let i = 0; i < most; i++) { s = await tick(); if (!s.on) break; } return s; } };
+  return { presser, pressed, records, landed, bets, now, tick, async run(most = 4000) { let s; for (let i = 0; i < most; i++) { s = await tick(); if (!s.on) break; } return s; } };
 }
 
-test('it plays whole hands with Repeat, Deal and the best moves, and stops at the hand limit', async () => {
+test('it places the selected bet and best moves, then stops at the hand limit', async () => {
   const r = rehearsal();
   await r.tick();
   assert.equal(r.presser.start(r.now(), { hands: 25, loss: 50 }), true);
   const s = await r.run();
   assert.equal(s.why, 'Played 25 hands, as you asked.');
   assert.equal(r.records.length, 25);
-  assert.deepEqual([r.pressed.filter((p) => p === 'REPEAT').length, r.pressed.filter((p) => p === 'DEAL').length, r.pressed.filter((p) => /WRONG/.test(p)).length], [25, 25, 0]);
+  assert.deepEqual([...new Set(r.bets)], [1000]); // no bet chosen: the least
+  assert.deepEqual([r.pressed.filter((p) => p === 'CHIP-1000').length, r.pressed.filter((p) => p === 'WAGER').length, r.pressed.filter((p) => p === 'DEAL').length], [25, 25, 25]);
   assert.ok(r.pressed.includes('stand') && r.pressed.includes('hit'));
+});
+
+test('the chosen bet is placed with the fewest chips before Deal', async () => {
+  for (let n = 1000; n <= 10000; n += 500) assert.equal(P.chipsFor(n).reduce((a, b) => a + b), n);
+  assert.equal(P.chipsFor(500), null);
+  for (const [bet, chips] of [[2500, ['chip-1500', 'wager', 'chip-1000', 'wager']], [4000, ['chip-3000', 'wager', 'chip-1000', 'wager']], [8000, ['chip-5000', 'wager', 'chip-3000', 'wager']]]) {
+    const r = rehearsal();
+    await r.tick();
+    assert.equal(r.presser.start(r.now(), { hands: 1, loss: 50, bet }), true);
+    await r.run();
+    assert.deepEqual(r.bets, [bet]);
+    assert.deepEqual(r.pressed.slice(0, 5), [...chips.map((p) => p.toUpperCase()), 'DEAL']);
+  }
+});
+
+test('it clears a leftover wager before placing the selected amount', async () => {
+  const r = rehearsal({ initialBet: true });
+  await r.tick();
+  r.presser.start(r.now(), { hands: 1, loss: 50, bet: 8000 });
+  await r.run();
+  assert.equal(r.records.length, 1);
+  assert.deepEqual(r.pressed.slice(0, 6), ['CLEAR', 'CHIP-5000', 'WAGER', 'CHIP-3000', 'WAGER', 'DEAL']);
+});
+
+test('a lit Repeat button from the previous hand does not count as a wager on the felt', async () => {
+  const r = rehearsal({ repeatAvailable: true });
+  await r.tick();
+  r.presser.start(r.now(), { hands: 1, loss: 50, bet: 4000 });
+  await r.run();
+  assert.equal(r.records.length, 1);
+  assert.deepEqual(r.pressed.slice(0, 5), ['CHIP-3000', 'WAGER', 'CHIP-1000', 'WAGER', 'DEAL']);
+});
+
+test('it finishes the previous hand before placing the next bet', async () => {
+  const r = rehearsal();
+  const betting = r.now();
+  r.presser.start(betting, { hands: 25, loss: 50, bet: 8000 });
+  const ended = { ...betting, reading: { ...betting.reading, stage: 'play' }, state: { over: true, hands: [{ kind: null }] } };
+  r.presser.step(ended, 160);
+  const waiting = r.presser.step({ ...betting, state: null }, 320);
+  assert.equal(waiting.wait, 'Waiting for the last hand to finish.');
+  assert.deepEqual(r.pressed, []);
+  r.presser.finished({ hands: [{ net: 1 }] });
+  for (let time = 480; time <= 1280; time += 160) { r.presser.step({ ...betting, state: null }, time); await settle(); }
+  assert.equal(r.pressed[0], 'CHIP-5000');
+  // A hand that went out of sight is never saved. That must not hold up the game for good.
+  const q = rehearsal(); let s;
+  q.presser.start(q.now(), { hands: 25, loss: 50 }); q.presser.step(ended, 160);
+  for (let time = 320; time < 9000; time += 160) { s = q.presser.step({ ...betting, state: null }, time); await settle(); }
+  assert.equal(q.pressed[0], 'CHIP-1000', s.why);
+});
+
+test('it can bet what is advised, waits until that is known, and stops when the chips run out', async () => {
+  const r = rehearsal({ wager: (n) => [1000, 1000, 3500, 0][Math.min(n, 3)] });
+  r.presser.start(r.now(), { hands: 25, loss: 50, bet: 8000, follow: true });
+  assert.match((await r.run()).why, /not enough chips/);
+  assert.deepEqual(r.bets, [1000, 1000, 3500]);
+  let known = null;
+  const q = rehearsal({ wager: () => known });
+  q.presser.start(q.now(), { hands: 1, loss: 50, follow: true });
+  assert.match((await q.run(40)).wait, /Working out the next bet/);
+  assert.deepEqual(q.pressed, []);
+  known = 2000; await q.run();
+  assert.deepEqual(q.bets, [2000]);
+});
+
+test('it stops when the game took another bet than was meant', async () => {
+  const r = rehearsal({ takes: 2 }); // every chip counts twice
+  r.presser.start(r.now(), { hands: 25, loss: 50, bet: 4000 });
+  assert.equal((await r.run()).why, 'I meant to bet 4,000 chips, but the game took 8,000. Please check the chip buttons.');
+  assert.equal(r.records.length, 1);
+});
+
+test('a flicker while the picture is late never sends a move twice', async () => {
+  const sent = [], hand = { cards: ['10', '2'], known: true, check: 'agrees' };
+  const presser = P.createPresser({ createAutopilot, advise: () => ({ best: 'hit', moves: { hit: 0, stand: -1 } }), press: async (b) => { sent.push(b); } });
+  const now = (check) => ({ connected: true, aimed: true, reading: { stage: 'play', buttons: { ...NONE, stand: true, hit: true }, alone: true, contest: false }, state: { over: false, doubled: false, hands: [{ kind: null }] },
+    view: { id: 1, betting: false, turn: true, legal: { ...NONE, stand: true, hit: true }, active: 0, up: '10', split: false, hands: [{ ...hand, check }] } });
+  presser.start(now('agrees'), { hands: 5, loss: 5 });
+  let time = 0;
+  const see = async (check, n) => { for (let i = 0; i < n; i++) { presser.step(now(check), (time += 160)); await settle(); } };
+  await see('agrees', 10); assert.deepEqual(sent, ['hit']);
+  await see('none', 2); await see('agrees', 12); // two seconds later the picture still shows the old cards
+  assert.deepEqual(sent, ['hit']);
 });
 
 test('it stops at the loss limit, and counts an unread result as lost', async () => {
@@ -71,9 +159,8 @@ test('it stops at the loss limit, and counts an unread result as lost', async ()
   assert.match((await q.run()).why, /^Down 5 bets/);
 });
 
-test('it will not start where others play, in a tournament, or before it is ready', async () => {
+test('it will not start where others sit or before it is ready', async () => {
   for (const [change, why] of [
-    [(n) => { n.reading.contest = true; }, /tournament is showing/], [(n) => { n.reading.contest = null; }, /can’t see whether this is a tournament/],
     [(n) => { n.reading.alone = false; }, /both other seats are free/], [(n) => { n.connected = false; }, /disconnected/], [(n) => { n.aimed = false; }, /aim is missing/], [(n) => { n.reading = null; }, /seats/]]) {
     const r = rehearsal({ change });
     assert.equal(r.presser.start(r.now(), { hands: 10, loss: 5 }), false);
@@ -83,8 +170,8 @@ test('it will not start where others play, in a tournament, or before it is read
   }
 });
 
-test('it stops soon after someone sits down or a tournament starts, and presses nothing meanwhile', async () => {
-  for (const spoil of [(n) => { n.reading.alone = false; }, (n) => { n.reading.contest = true; }]) {
+test('it stops soon after someone sits down, and presses nothing meanwhile', async () => {
+  for (const spoil of [(n) => { n.reading.alone = false; }]) {
     let from = null, count = 0;
     const r = rehearsal({ change: (n, { pressed, records, time }) => { if (records.length >= 3) { if (from === null) { from = time; count = pressed.length; } spoil(n); } } });
     r.presser.start({ ...r.now() }, { hands: 100, loss: 50 });
@@ -99,25 +186,27 @@ test('it presses nothing while the words on the buttons are unknown, such as an 
   const r = rehearsal({ change: (n) => { if (n.reading.stage === 'play') n.reading.stage = null; } });
   r.presser.start(r.now(), { hands: 10, loss: 5 });
   assert.match((await r.run(300)).wait, /can’t read the buttons/); // and says so
-  assert.deepEqual(r.pressed, ['REPEAT', 'DEAL']);
+  assert.deepEqual(r.pressed, ['CHIP-1000', 'WAGER', 'DEAL']);
   assert.equal(r.presser.on, true); // waiting for you to answer it
 });
 
-test('it presses Repeat only once, never waits forever, and reports a failed press', async () => {
+test('it does not repeat an unconfirmed chip placement and reports failed presses', async () => {
   const r = rehearsal({ react: false });
   r.presser.start(r.now(), { hands: 10, loss: 5 });
-  assert.match((await r.run(200)).why, /Deal did not light up/);
-  assert.deepEqual(r.pressed, ['REPEAT']);
+  assert.match((await r.run(200)).why, /could not see the 1,000-chip bet/);
+  assert.deepEqual(r.pressed, ['CHIP-1000', 'WAGER']);
   const d = rehearsal({ react: 'not Deal' });
   d.presser.start(d.now(), { hands: 10, loss: 5 });
-  assert.match((await d.run(200)).why, /no hand started/);
-  assert.deepEqual(d.pressed, ['REPEAT', 'DEAL']);
+  assert.match((await d.run(200)).why, /Deal did not start a hand/);
+  assert.deepEqual(d.pressed, ['CHIP-1000', 'WAGER', 'DEAL']);
   const f = rehearsal({ fail: 'The iPad did not take it.' });
   f.presser.start(f.now(), { hands: 10, loss: 5 });
-  assert.equal((await f.run(50)).why, 'Could not press Repeat: The iPad did not take it.');
+  assert.equal((await f.run(50)).why, 'Could not place the 1,000-chip bet: The iPad did not take it.');
   const first = rehearsal({ change: (n) => { if (n.reading.stage === 'bet') n.reading.buttons = NONE; } });
   first.presser.start(first.now(), { hands: 10, loss: 5 });
-  assert.match((await first.tick()).wait, /first bet by hand/);
+  let status;
+  for (let i = 0; i < 20 && !first.pressed.length; i++) status = await first.tick();
+  assert.match(status.wait, /Placing your 1,000-chip bet/);
 });
 
 test('a press that lands on the wrong button stops it at once', async () => {
@@ -265,4 +354,72 @@ test('one unclear picture does not swallow a key, but an old one does not count'
   const a = q.t.key(q.aim, 'h', unclear, 5200); await settle();
   assert.equal(q.sent.length, 1);
   q.free[0].good(); await a.done;
+});
+
+test('the helper sends the pointer to the place it was given, not to the nearest corner', { skip: process.platform !== 'win32' && 'needs Windows PowerShell' }, () => {
+  const file = path.join(__dirname, '..', 'ipad-mouse.ps1').replace(/'/g, "''"), places = [0, 0.1, 0.3, 0.499, 0.7, 0.929, 1, -0.2, 1.3];
+  const script = `$f=[System.Management.Automation.Language.Parser]::ParseFile('${file}',[ref]$null,[ref]$null).Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-Place'},$true); Invoke-Expression $f.Extent.Text; ${places.map((p) => `Get-Place (${p})`).join(';')}`;
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim().split(/\s+/).map(Number);
+  assert.deepEqual(out, places.map((p) => Math.round(Math.min(1, Math.max(0, p)) * 32767)));
+});
+
+
+test('the tournament sidebar never blocks starting or completing five hands', async () => {
+  for (const contest of [true, null, undefined, false]) {
+    const r = rehearsal({ change: (n, { records }) => { n.reading.contest = records.length < 2 ? contest : true; } });
+    assert.equal(r.presser.start(r.now(), { hands: 5, loss: 50 }), true);
+    const s = await r.run();
+    assert.equal(s.why, 'Played 5 hands, as you asked.');
+    assert.equal(r.records.length, 5);
+    assert.equal(r.pressed.filter((p) => p === 'DEAL').length, 5);
+  }
+});
+
+
+test('insurance follows Yes and No advice once, survives late frames, then resumes play', async () => {
+  for (const take of [false, true]) {
+    const sent = [], p = P.createPresser({ createAutopilot, advise: () => ({ moves: { stand: 0, hit: -1 } }), press: async (b) => sent.push(b) });
+    const n = { connected: true, aimed: true, reading: { alone: true, stage: 'insure', buttons: { stand: true, hit: true } },
+      state: { asking: true, over: false, hands: [{}] }, insurance: { take, chance: take ? 0.4 : 0.31 },
+      view: { id: 1, betting: false, turn: false, up: 'A', active: 0, hands: [{ cards: ['K', '7'], known: true, check: 'agrees' }], legal: NONE } };
+    p.start(n, { hands: 5, loss: 10 });
+    for (let t = 0; t <= 3000; t += 200) { p.step(n, t); await settle(); }
+    assert.deepEqual(sent, [take ? 'hit' : 'stand']);
+    n.reading.stage = null; p.step(n, 3200); // unreadable animation
+    n.reading.stage = 'insure'; p.step(n, 3400); await settle();
+    assert.equal(sent.length, 1);
+    n.reading.stage = 'play'; n.state.asking = false; n.view.turn = true; n.view.legal = { stand: true, hit: true };
+    for (let t = 3600; t <= 5000; t += 200) { p.step(n, t); await settle(); }
+    assert.deepEqual(sent, [take ? 'hit' : 'stand', 'stand']);
+  }
+});
+
+test('insurance waits for evidence and stops without retrying an unanswered prompt', async () => {
+  const sent = [], p = P.createPresser({ createAutopilot, advise: () => null, press: async (b) => sent.push(b) });
+  const n = { connected: true, aimed: true, reading: { alone: true, stage: 'insure', buttons: { stand: true, hit: true } },
+    state: { asking: true }, insurance: null,
+    view: { id: 1, betting: false, turn: false, up: 'A', active: 0, hands: [{ cards: ['K', 'A'], known: true, check: 'agrees' }], legal: NONE } };
+  p.start(n, { hands: 5, loss: 10 });
+  for (let t = 0; t <= 2000; t += 200) { p.step(n, t); await settle(); }
+  assert.deepEqual(sent, []);
+  n.insurance = { take: false, chance: 0.31 };
+  n.reading.buttons.stand = false;
+  for (let t = 2200; t <= 4000; t += 200) { p.step(n, t); await settle(); }
+  assert.deepEqual(sent, []);
+  n.reading.buttons.stand = true;
+  let result;
+  for (let t = 4200; t <= 13000; t += 200) { result = p.step(n, t); await settle(); }
+  assert.deepEqual(sent, ['stand']);
+  assert.equal(result.on, false);
+  assert.match(result.why, /insurance answer did not register/);
+});
+
+test('autoplay splits pairs and finishes both hands, and doubles when offered', async () => {
+  const r = rehearsal({ seed: 8 });
+  r.presser.start(r.now(), { hands: 100, loss: 50 });
+  const s = await r.run(30000);
+  assert.equal(s.why, 'Played 100 hands, as you asked.');
+  assert.ok(r.pressed.includes('split'));
+  assert.ok(r.pressed.includes('double'));
+  assert.ok(r.records.some((r) => r.hands.length === 2 && r.hands.every((h) => Number.isFinite(h.net))));
 });

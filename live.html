@@ -71,12 +71,20 @@
       <div id="money"></div>
     </section>
 
+    <section class="rules" aria-labelledby="resetTitle">
+      <h2 id="resetTitle">Reset saved stats</h2>
+      <p class="sub">Clear saved live and practice hands, learned card samples, and table pictures. This cannot be undone.</p>
+      <button id="reset-data" type="button">Reset all saved stats</button>
+      <p id="reset-status" class="status" role="status"></p>
+    </section>
+
     <section class="rules" aria-labelledby="statsTitle">
       <div class="stats-head">
         <h2 id="statsTitle">Your hands so far</h2>
         <a href="/analysis?source=live" class="link">Full analysis</a>
         <label class="tick"><input type="checkbox" id="pictures"> Save table pictures for future readers</label>
         <button id="csv" type="button">Download as spreadsheet</button>
+        <button id="all-hands" type="button" hidden></button>
         <button id="forget" type="button" hidden></button>
       </div>
       <dl id="stats" class="stats"></dl>
@@ -92,9 +100,11 @@
         <button id="ipad-link" type="button">Connect the iPad</button>
         <button id="ipad-aim" type="button" disabled>Set the aim</button>
       </div>
-      <p class="sub">The autopilot can also press by itself, only at a table where you are alone and no tournament is running. KamaGames’ terms ban bots, so your account is at risk while it does.</p>
+      <p class="sub">The autopilot can also press by itself, at a table where you are alone, including with the Star Tournament sidebar showing. KamaGames’ terms ban bots, so your account is at risk while it does.</p>
       <div class="controls">
-        <label>Stop after <select id="ipad-hands"><option>10</option><option selected>25</option><option>50</option><option>100</option><option>200</option></select> hands</label>
+        <label>Automatic bet <input id="ipad-bet" type="number" inputmode="numeric" min="1000" max="10000" step="500" value="4000" aria-label="Automatic bet in chips"> chips</label>
+        <label class="tick"><input id="ipad-follow" type="checkbox"> Bet what is advised instead</label>
+        <label>Stop after <select id="ipad-hands"><option>1</option><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>200</option></select> hands</label>
         <label>or down <select id="ipad-loss"><option>5</option><option selected>10</option><option>25</option><option>50</option></select> bets</label>
         <button id="ipad-go" type="button" class="primary" disabled>Start pressing</button>
       </div>

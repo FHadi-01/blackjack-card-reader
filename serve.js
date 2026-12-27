@@ -48,6 +48,14 @@ function createServer(dataDir, mouse = createMouse()) {
     '/api/rounds': (o) => { if (!isRound(o)) return false; append('rounds.jsonl', o); },
     '/api/practice': (o) => { if (!Array.isArray(o) || !o.length || !o.every(isRound)) return false; append('practice.jsonl', ...o); },
     '/api/clear-practice': () => setAside('practice'),
+    '/api/reset-data': () => { // the lists are set aside; only the pictures are really deleted
+      for (const name of ['rounds', 'practice', 'samples']) setAside(name);
+      for (const name of fs.readdirSync(dataDir, { withFileTypes: true })) {
+        if (name.isFile() && (/^log-.*\.jsonl$/.test(name.name))) setAside(name.name.slice(0, -6));
+      }
+      const pictures = at('pictures');
+      if (fs.existsSync(pictures)) fs.rmSync(pictures, { recursive: true, force: true });
+    },
     // The Bluetooth mouse: start, stop, or go to a place on the iPad and maybe press there.
     '/api/ipad': (o) => {
       if (!isObject(o)) return false;

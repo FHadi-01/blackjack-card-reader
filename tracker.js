@@ -750,6 +750,55 @@
     return { view, look, moves };
   }
 
+  // ---------- correcting a saved hand ----------
+
+  // "10s 7♣" or "A,K" becomes ['10s', '7c'] or ['A', 'K']. A ? stands for a card nobody saw. Null: something else was typed.
+  function readCards(text) {
+    const parts = String(text).replace(/([hdcs♥♦♣♠?])(?=[^\s,])/gi, '$1 ').split(/[\s,]+/).filter(Boolean), out = [];
+    for (const p of parts) {
+      const m = /^(10|[2-9AJQKT]|\?)([hdcs♥♦♣♠]?)$/i.exec(p);
+      if (!m) return null;
+      const suit = { '♥': 'h', '♦': 'd', '♣': 'c', '♠': 's' }[m[2]] || m[2].toLowerCase();
+      out.push((m[1] === 't' || m[1] === 'T' ? '10' : m[1].toUpperCase()) + suit);
+    }
+    return out;
+  }
+  const NET = { won: 1, lost: -1, draw: 0, blackjack: 1.5 };
+  // What the cards say about each hand, or null when they do not tell.
+  function outcome(hands, dealer, split) {
+    const ranks = (list) => list.map(rankOf), sum = (list) => (list.length && !ranks(list).includes('?') ? total(ranks(list)) : null);
+    const d = sum(dealer), natural = (list, t) => list.length === 2 && t === 21;
+    return hands.map((cards) => {
+      const t = sum(cards);
+      if (t === null) return null;
+      if (t > 21) return 'lost';
+      if (d === null || dealer.length < 2) return null;
+      if (!split && natural(cards, t)) return natural(dealer, d) ? 'draw' : 'blackjack';
+      if (natural(dealer, d)) return 'lost';
+      return d < 17 ? null : d > 21 || t > d ? 'won' : t < d ? 'lost' : 'draw';
+    });
+  }
+  /*
+   * A saved round after you corrected it. change: { hands: [{ cards, result, doubled }], dealer, bet, profit },
+   * with cards as in readCards. The totals, the best moves and what they were worth are worked out again.
+   * What the reader first saw stays in `read`.
+   */
+  function amend(B, rules, rec, change, seen = []) {
+    const plain = (cards) => (!cards.length || cards.some((c) => rankOf(c) === '?') ? null : total(cards.map(rankOf)));
+    const hands = change.hands.map((h, i) => ({ ...rec.hands[i], cards: h.cards, total: plain(h.cards), result: h.result || null, doubled: !!h.doubled, net: h.result ? NET[h.result] * (h.doubled ? 2 : 1) : null }));
+    const first = change.dealer[0] && rankOf(change.dealer[0]), full = [...change.hands.flatMap((h) => h.cards), ...change.dealer].every((c) => rankOf(c) !== '?') && change.dealer.length > 1;
+    const out = {
+      ...rec, hands, dealer: { cards: change.dealer, total: plain(change.dealer) }, up: first && first !== '?' ? first : rec.up,
+      bet: change.bet, profit: change.profit, problems: [], complete: full && hands.every((h) => h.result), edited: true,
+      read: rec.read || { hands: rec.hands, dealer: rec.dealer, up: rec.up, bet: rec.bet, profit: rec.profit, problems: rec.problems },
+    };
+    const same = JSON.stringify([rec.hands.map((h) => [h.cards.map(rankOf), !!h.doubled]), rec.dealer.cards.map(rankOf)]) === JSON.stringify([hands.map((h) => [h.cards.map(rankOf), h.doubled]), change.dealer.map(rankOf)]);
+    // The moves only change with the cards; what the best moves would have won also follows the result.
+    if (!same) out.moves = review(B, rules, out, seen);
+    out.best = replay(B, rules, out, seen);
+    return out;
+  }
+
   function summary(records) {
     const s = { rounds: records.length, hands: 0, won: 0, lost: 0, draw: 0, blackjack: 0, unknown: 0, net: 0, moves: 0, right: 0, cost: 0, problems: 0 };
     for (const r of records) {
@@ -760,7 +809,7 @@
     return s;
   }
 
-  const api = { createTracker, createPurse, settle, review, replay, ideal, advise, insurance, deckTest, summary, latest, money, createJournal, isSlip, netOf, allCards, total, value, RANKS, EMPTY_TRAY };
+  const api = { createTracker, createPurse, settle, review, replay, ideal, advise, insurance, deckTest, readCards, outcome, amend, NET, summary, latest, money, createJournal, isSlip, netOf, allCards, total, value, RANKS, EMPTY_TRAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Tracker = api;
 })(typeof self !== 'undefined' ? self : this);

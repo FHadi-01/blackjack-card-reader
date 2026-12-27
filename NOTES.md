@@ -1,6 +1,6 @@
 # Blackjack Card Reader: notes so far
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## Goal
 
@@ -42,9 +42,12 @@ Source: https://www.kamagames.com/terms
 
 The user knew about the terms and the risk to the account, and chose to have the autopilot press the buttons on the iPad.
 
-- Limits kept on purpose: only a table where both other seats are free, never while a tournament shows, always a limit on hands (200 at most) and losses (50 bets at most), and a stop key. Nothing hides the autopilot from the game.
-- **The tournament panel:** every screenshot shows a Star Tournament panel with hundreds of players and chip prizes, even at the private table. Those hands count against other people, so it refuses to press while the panel shows. On 2026-12-26 the user said the panel cannot be turned off, and later that they are not a participant because the table is private. The screenshots show otherwise: the panel lists the user with a rank and a star count, and both improve as hands are won (one star for every 1,000 chips won). Players are entered automatically, and private tables count. So at that table the autopilot only points and speaks.
-- **How it presses:** Windows can act as a Bluetooth mouse by itself (HID over GATT, `ipad-mouse.ps1`), without hardware, a driver or admin rights. An earlier note said this needed hardware; that was wrong. The pointer is sent to absolute places. The [phoneuse](https://github.com/lxe/phoneuse) project (MIT licence) measured on iPhones that these land exactly.
+- Limits kept on purpose: only a table where both other seats are free, always a limit on hands (200 at most) and losses (50 bets at most), and a stop key. Nothing hides the autopilot from the game.
+- **Tournament sidebar (updated 2026-12-27):** the user explicitly requested removal of this blocker because the panel cannot be dismissed. It no longer blocks starting or continuing autoplay, including when unreadable. Keep this decision in future updates.
+- **How it presses:** Windows can act as a Bluetooth mouse by itself (HID over GATT, `ipad-mouse.ps1`), without hardware, a driver or admin rights. An earlier note said this needed hardware; that was wrong. The pointer is sent to absolute places. The [phoneuse](https://github.com/lxe/phoneuse) project (MIT licence) measured on iPhones that these land exactly. They do on the iPad too: six places, all within 0.1% of the screen (2026-12-27).
+- **Why nothing was ever pressed until 2026-12-27:** in PowerShell, `[math]::Max(0, 0.3)` is 0, because the whole number 0 makes it use whole numbers. So every place became a corner of the screen, while the page said the press was sent. `0.0` and `1.0` fix it, and a test holds it.
+- The mirrored picture is about 0.9 seconds late. The presser counts its waiting time from the last tap, and never repeats a move because of a flicker in a late picture.
+- **Never push the pointer against the top edge** with ordinary mouse moves: that opens Notification Center over the game.
 - **The buttons:** Stand, Hit, Split and Double share their places with Clear, Repeat, Double and Deal. The reader checks the words before every press.
 - The pointer rests on empty carpet above the buttons, because a pointer on a button hides its word.
 - After each press the table must do what the button says, or it stops and asks for a new aim. One case shows only the next time: a Double that lands on Hit and makes 21, because the hand ends the same way.
@@ -52,7 +55,9 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **The first aim** comes from the 2752 x 2064 screenshots: table at 444, 27.32 and 1.864 pixels per unit. The person confirms it before it is used.
 - Windows sends the pointer to every device that joined, and a paired phone can join too. The iPad is picked by its name. On 2026-12-26 a real device joined for the first time; whether it was the iPad is not known.
 - **Tested:** publishing the mouse on this PC, every rule, and whole hands on a pretend iPad through real screen capture.
-- **Not tested:** pairing and pressing on a real iPad, a real table without the tournament panel, and the real betting screen with chips down.
+- **Tested on the real iPad (2026-12-27):** pairing, pointing, and taps on the Chat and Dealer tabs. Five hands in a row by itself on a pretend iPad with a picture 0.9 seconds late.
+- **Five whole hands by itself on the real iPad (2026-12-27, 11:03 to 11:05 UTC):** No to insurance (pressed once), 1,000-chip bets, Deal, Hit and Stand. Three wins, one blackjack, one draw: 51,000 to 55,500 chips. It stopped by itself at the limit of 5. The Star Tournament panel was showing.
+- **Not tested on the real iPad:** pressing Split, Double or Yes to insurance by itself, and bets other than 1,000 chips. Those only ran on the pretend iPad or in unit tests.
 
 ## The look (2026-12-26)
 
@@ -99,7 +104,10 @@ It tests:
 ## Still open
 
 - Does the deck really carry over between hands? The discard pile says so; the cards have not confirmed it yet.
-- Does the pointer land where it is told on a real iPad?
-- Is there any table without the Star Tournament? The user found no way to turn it off, and the autopilot will not press while it shows.
+- A tap on a chip and then on the circle places that chip once (seen with the 1,000 chip on 2026-12-27). Bets made of several chips are not confirmed yet.
 - Do split aces get only one card each?
 - What do these look like: split aces, the betting screen with chips down and Deal lit, a hand of six or more cards, and a dealer with five or more? The live reader has not been tested on them.
+
+## Automatic insurance (2026-12-27)
+
+The user requested automatic Yes/No and split handling. Insurance now follows the same advice shown by the live page, after a stable recognized prompt and lit target. It sends one answer per hand, tolerates delayed or unreadable frames, and stops if the prompt persists after the response timeout. The tournament sidebar remains non-blocking. Splits and doubles are exercised by the presser simulation.

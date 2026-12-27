@@ -26,6 +26,8 @@
   let stream = null, still = null, at = null, reading = null, state = null;
   let last = null;          // the finished hand still on show
   let choosing = null;      // card the player is naming
+  let offer = null, betSaid = ''; // the advised bet while the game waits for one: { bet, why, edge }
+  let editing = null, every = false; // the saved hand you are correcting, and whether all hands are listed
   let shown = '', trouble = '';
   let pics = {};
 
@@ -85,6 +87,13 @@
     return edges.get(key);
   }
 
+  // What to bet, while the game waits for a bet. The cards of a finished hand still on the table are gone already.
+  function nextBet() {
+    if (still || !at || at.zoom || !reading || reading.stage !== 'bet' || (state && !state.over)) return null;
+    const edge = edgeWith(mode === 'carry' ? tally().ranks : []), w = window.Autopilot.wager({ edge, chips: balance });
+    return w && { ...w, edge };
+  }
+
   // Cards a finished hand took out of the deck: the ranks that were seen, and how many were not.
   function dealt(rec) {
     const ranks = T.allCards(rec), all = rec.hands.reduce((n, h) => n + h.cards.length, 0) + Math.max(2, rec.dealer.cards.length);
@@ -127,7 +136,7 @@
     if (calm >= 3 && balance !== chipsNow) { note('chips', { chips: balance, was: chipsNow }, now); chipsNow = balance; changed = true; }
     for (const u of purse.updates()) {
       const i = rounds.findIndex((x) => x.session === session && x.start === u.start);
-      if (i < 0) continue;
+      if (i < 0 || rounds[i].edited) continue; // what you corrected stays
       rounds[i] = { ...rounds[i], ...u };
       if (last && last.start === u.start) last = rounds[i];
       save('/api/rounds', rounds[i]);
@@ -175,6 +184,7 @@
       journal.look(state, time);
     }
     follow(time);
+    offer = nextBet();
     if (state && last && state.start !== last.start) last = null;
     if (state && reading) {
       if (state.up && state.hands.every((h) => h.known && h.cards.length > 1)) picture('play', state);
@@ -185,12 +195,13 @@
     guide();
     ipad.step(Date.now());
     const facts = JSON.stringify([state && [state.split, state.doubled, state.up, state.dealerDone, state.faceDown, state.dealerTotal, state.tray < T.EMPTY_TRAY, state.legal, state.active,
-      [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind]), state.asking, state.over, state.turn], last && [last.id, last.profit], mode, blocked(), !at]);
+      [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind]), state.asking, state.over, state.turn], last && [last.id, last.profit], offer, mode, blocked(), !at]);
     if (facts !== shown) { shown = facts; render(); noteAdvice(time); }
   }
 
   // What the page advised, with everything it knew at that moment.
   function noteAdvice(time) {
+    if (offer) { const text = `bet ${offer.bet} ${last && last.id}`; if (text !== told) { told = text; note('wager', { bet: offer.bet, why: offer.why, edge: short(offer.edge), chips: balance }, time); } }
     if (still || !state || !reading || state.over || state.doubled || state.active === null) return;
     const tell = (fields) => { const text = JSON.stringify([state.start, fields]); if (text !== told) { told = text; note('advice', fields, time); } };
     if (state.asking) {
@@ -230,7 +241,7 @@
     return memo.get(key);
   }
   const pilot = window.Autopilot.createAutopilot({ advise: (v, i) => odds(v, i).a, settings: { think: 0, agree: 2, tries: 1, patience: Infinity } });
-  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView() }), advise: (v, i) => odds(v, i).a, log: note });
+  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView(), wager: offer && offer.bet, insurance: state && state.asking && !blocked() ? insured() : null }), advise: (v, i) => odds(v, i).a, log: note });
   let aim = '', needs = [], asked = null;
 
   // The mirrored picture only goes one way, so the "player" here shows you the button.
@@ -252,11 +263,18 @@
     if (side && asked !== state.start) { asked = state.start; pointer.say(side.take ? 'Take insurance' : 'No insurance'); }
     const show = side ? (side.take ? 'hit' : 'stand') : want && at && s.ready && s.plan && s.plan.move && s.phase === 'watching' || s.action ? s.plan.move : '';
     const chances = show && !side && v ? odds(v, s.plan.hand).d : null;
-    const key = JSON.stringify([show, !!side, at && [at.x, at.y, at.k], view.height, v && v.id, v && v.hands]);
+    const stake = want && !show && offer && offer.bet ? offer : null, betKey = stake && `${stake.bet} ${last && last.id}`;
+    if (stake && betSaid !== betKey) { betSaid = betKey; pointer.say(`Bet ${stake.bet}`); }
+    const key = JSON.stringify([show, stake && stake.bet, !!side, at && [at.x, at.y, at.k], view.height, v && v.id, v && v.hands]);
     if (key === aim) return;
     aim = key;
-    if (!show || !$('point').checked) { $('hud').replaceChildren(); return; }
+    if ((!show && !stake) || !$('point').checked) { $('hud').replaceChildren(); return; }
     const place = (x, y, w, h) => ({ left: `${(100 * (at.x + x * at.k)) / frame.width}%`, top: `${(100 * (at.y + y * at.k)) / frame.height}%`, width: `${(100 * w * at.k) / frame.width}%`, height: `${(100 * h * at.k) / frame.height}%` });
+    if (stake) {
+      const { left, top } = place(R.SPOT.x, R.SPOT.y - R.SPOT.r - 6, 0, 0);
+      $('hud').replaceChildren(el('div', { class: 'say', style: { left, top } }, `Bet ${whole(stake.bet)}`));
+      return;
+    }
     const [bx, by] = R.BUTTONS[show], [bw, bh] = R.BUTTON_SIZE, S = R.SPOT, onPicture = state.legal !== null;
     // The ring belongs to one bet played one way, so none for a split.
     const c = chances && !state.split && chances.chances[show], ring = c ? C.ring('100%', c) : null, hold = place(S.x - S.r, S.y - S.r, 2 * S.r, 2 * S.r);
@@ -311,7 +329,7 @@
     // A hand without a result is kept: with the same window chosen again it goes on, and saving it now would count it twice.
     if (still || (state && state.over)) tracker.finish();
     if (stream) { stream.getTracks().forEach((t) => t.stop()); state = null; note('disconnected'); journal = T.createJournal(journalNote); }
-    stream = null; still = null; at = null; reading = null; state = null; trouble = ''; aim = ''; shown = ''; inView = 0;
+    stream = null; still = null; at = null; reading = null; state = null; offer = null; trouble = ''; aim = ''; shown = ''; inView = 0;
     $('hud').replaceChildren();
     ipad.halt('The picture stopped.');
     video.srcObject = null;
@@ -455,7 +473,7 @@
   // The same call in one line, for windows too narrow to keep the whole panel in view.
   function drawNow() {
     const no = blocked(), side = !no && state && state.asking ? insured() : null, h = state && state.hands[state.active || 0];
-    const j = no ? { title: no[0] } : side ? { title: side.take ? 'Take insurance' : 'No insurance' } : h ? judge(h, state.active || 0) : { title: 'Waiting for the next hand' };
+    const j = no ? { title: no[0] } : side ? { title: side.take ? 'Take insurance' : 'No insurance' } : h ? judge(h, state.active || 0) : { title: offer ? betTitle() : 'Waiting for the next hand' };
     $('now').hidden = !stream && !still;
     $('now').dataset.move = moveOf(j.title);
     $('now').replaceChildren(el('strong', {}, j.title), ...(j.chances ? [['win', 'Win'], ['draw', 'Draw'], ['lose', 'Lose']].map(([k, n]) => el('span', { class: `key ${k}` }, `${n} ${pct(j.chances[k])}`)) : j.a ? [el('span', {}, `Average ${sign(Math.max(...Object.values(j.a.moves)))} bets`)] : []));
@@ -468,6 +486,18 @@
     if (!a) return block('', 'Insurance?', 'Waiting for a clear view of your cards.');
     return block('', a.take ? 'Take insurance' : 'No insurance',
       `The dealer has blackjack ${pct(a.chance)} of the time. Insurance only pays off above 33.3%, so taking it ${a.value < 0 ? 'costs' : 'wins'} ${Math.abs(a.value).toFixed(3)} of a bet on average.`);
+  }
+
+  const betTitle = () => (offer.bet ? `Bet ${whole(offer.bet)}` : 'Not enough chips');
+  function betAdvice() {
+    const edge = `${sign(100 * offer.edge, 2)}%`, mine = has(balance) ? `${whole(balance)} chips` : 'your chips', least = whole(window.Autopilot.TABLE.least);
+    return block('Next bet', betTitle(), {
+      house: `The house has the edge on the next hand (${edge}). The smallest bet loses the least.`,
+      small: `You have a small edge on the next hand (${edge}), but with ${mine} it is not enough to bet more than ${least}.`,
+      yours: `You have the edge on the next hand (${edge}). A bigger bet than this would risk too much of ${has(balance) ? `your ${mine}` : mine}.`,
+      unread: `You have the edge (${edge}), but I can’t read how many chips you have. Until then ${least} is safe.`,
+      short: `The smallest bet at this table is ${least} chips.`,
+    }[offer.why]);
   }
 
   function lastHand() {
@@ -485,7 +515,7 @@
     const order = state ? state.hands.map((_, i) => i).sort((x, y) => (y === state.active) - (x === state.active)) : []; // the hand being played first
     const idle = stream || still ? 'Place your bet and press Deal. The best move and your chances to win, draw or lose appear here as soon as your cards are dealt.'
       : 'Press “Choose the iPad window” first. Then the best move and your chances to win, draw or lose appear here.';
-    $('odds').replaceChildren(...(no ? [block('', ...no)] : state ? [...(state.asking ? [insuranceAdvice()] : order.map((i) => advice(state.hands[i], i))), ...(playing ? [el('h2', {}, 'What I need before I call a move'), C.checks(needs)] : [])] : last ? [lastHand()] : [block('', 'Ready', idle)]));
+    $('odds').replaceChildren(...(no ? [block('', ...no)] : state ? [...(state.asking ? [insuranceAdvice()] : order.map((i) => advice(state.hands[i], i))), ...(playing ? [el('h2', {}, 'What I need before I call a move'), C.checks(needs)] : []), ...(offer ? [betAdvice()] : [])] : offer || last ? [...(offer ? [betAdvice()] : []), ...(last ? [lastHand()] : [])] : [block('', 'Ready', idle)]));
     for (const i of document.querySelectorAll('input[name=mode]')) i.checked = i.value === mode;
   }
 
@@ -582,19 +612,90 @@
           : d.hands ? `Not clear yet after ${hands(d.hands)}${odds > 1.5 ? `; leaning ${d.score > 0 ? 'yes' : 'no'}, ${odds.toFixed(1)} to 1` : ''}. This can take well over 100 hands.`
             : 'Not tested yet. It starts when I see the discard tray empty, for example when you sit down at a new table.');
 
-    const recent = rounds.slice(-15).reverse();
+    $('csv').disabled = !rounds.length;
+    if (!editing) drawRounds(); // a hand you are correcting must not be wiped by the next one
+  }
+
+  // ---------- the list of hands, and correcting them ----------
+
+  const LISTED = 15, sameHand = (a, b) => a.start === b.start && a.session === b.session; // the profit can still arrive while you edit, in a new copy
+  function drawRounds() {
+    const recent = (every ? rounds : rounds.slice(-LISTED)).slice().reverse();
     const cards = (list) => list.map((c) => c.replace(/[hdcs]$/, (x) => SUITS[x])).join(' ');
     $('rounds').replaceChildren(...(recent.length ? [
-      el('thead', {}, el('tr', {}, ...['Time', 'Your cards', 'Dealer', 'Result', 'Bet', 'Profit', 'Notes'].map((h) => el('th', { scope: 'col' }, h)))),
-      el('tbody', {}, ...recent.map((r) => el('tr', {},
+      el('thead', {}, el('tr', {}, ...['Edit', 'Time', 'Your cards', 'Dealer', 'Result', 'Bet', 'Profit', 'Notes'].map((h) => el('th', { scope: 'col' }, h)))),
+      el('tbody', {}, ...recent.flatMap((r) => [el('tr', {},
+        el('td', {}, el('button', { type: 'button', class: 'edit', 'aria-label': `Edit the hand of ${clock(r.start)}`, disabled: !!editing, onclick: () => { editing = r; drawRounds(); } }, 'Edit')),
         el('td', {}, clock(r.start)),
         el('td', {}, r.hands.map((h) => `${cards(h.cards)}${h.total ? ` (${h.total})` : ''}`).join(' / ')),
         el('td', {}, `${cards(r.dealer.cards)}${r.dealer.total ? ` (${r.dealer.total})` : ''}`),
         el('td', {}, r.hands.map((h) => `${RESULTS[h.result] || 'Unknown'}${h.doubled ? ', doubled' : ''}`).join(' / ')),
         el('td', {}, has(r.bet) ? whole(r.bet) : '–'), el('td', {}, has(r.profit) ? chips(r.profit) : netOf(r) === null ? '–' : bets(netOf(r))),
-        el('td', { class: 'wrap' }, [...r.problems, ...(r.moves || []).filter((m) => m.move !== m.best && m.cost > 1e-9 && !m.unsure).map((m) => `${m.hand.join(' ')} against ${m.up}: ${m.best} was better`)].join('; '))))),
+        el('td', { class: 'wrap' }, [...(r.edited ? ['Corrected by you'] : []), ...r.problems, ...(r.moves || []).filter((m) => m.move !== m.best && m.cost > 1e-9 && !m.unsure).map((m) => `${m.hand.join(' ')} against ${m.up}: ${m.best} was better`)].join('; '))), ...(editing && sameHand(editing, r) ? [el('tr', {}, el('td', { colSpan: 8 }, editor(r)))] : [])])),
     ] : []));
-    $('csv').disabled = !rounds.length;
+    $('all-hands').hidden = rounds.length <= LISTED;
+    $('all-hands').textContent = every ? `Show the last ${LISTED}` : `Show all ${rounds.length} hands`;
+    $('all-hands').disabled = !!editing;
+  }
+
+  // The cards that were gone before a saved hand, as far as this page saw them.
+  function goneBefore(r) {
+    if (r.deck !== 'carry' || r.emptyTray) return [];
+    const earlier = rounds.filter((x) => x.session === r.session && x.start < r.start), fresh = earlier.map((x) => x.emptyTray).lastIndexOf(true);
+    return earlier.slice(Math.max(0, fresh)).flatMap((x) => dealt(x).ranks);
+  }
+  // One field for each thing you can change. The result and the profit follow the cards until you choose them yourself.
+  function editor(r) {
+    const id = (n) => `edit-${n}`, typed = (list) => list.join(' ').replace(/([\dAJQK])([hdcs])/g, (_, a, b) => a + SUITS[b]);
+    const cards = (n, list) => el('input', { id: id(n), type: 'text', value: typed(list), autocomplete: 'off', spellcheck: false });
+    const mine = r.hands.map((h, i) => ({
+      cards: cards(`mine-${i}`, h.cards), doubled: el('input', { type: 'checkbox', checked: !!h.doubled }),
+      result: el('select', { id: id(`result-${i}`) }, ...[...Object.entries(RESULTS), ['', 'Unknown']].map(([v, t]) => el('option', { value: v, selected: (h.result || '') === v }, t))),
+    }));
+    const house = cards('dealer', r.dealer.cards), number = (n, v, min) => el('input', { id: id(n), type: 'number', step: 'any', ...(min === undefined ? {} : { min }), value: has(v) ? String(v) : '' });
+    const bet = number('bet', r.bet, 0), profit = number('profit', r.profit), wrong = el('p', { class: 'status bad', role: 'alert', hidden: true });
+    let own = false; // did you type the profit yourself
+    const count = () => {
+      if (own || bet.value === '' || mine.some((m) => !m.result.value)) return;
+      profit.value = String(mine.reduce((a, m) => a + T.NET[m.result.value] * (m.doubled.checked ? 2 : 1), 0) * Number(bet.value));
+    };
+    const reread = () => {
+      wrong.hidden = true;
+      const hands = mine.map((m) => T.readCards(m.cards.value)), d = T.readCards(house.value);
+      if (d && hands.every(Boolean)) T.outcome(hands, d, r.split).forEach((o, i) => { if (o) mine[i].result.value = o; });
+      count();
+    };
+    for (const n of [house, ...mine.map((m) => m.cards)]) n.addEventListener('input', reread);
+    for (const n of [bet, ...mine.flatMap((m) => [m.result, m.doubled])]) n.addEventListener('input', count);
+    profit.addEventListener('input', () => { own = profit.value !== ''; });
+    const close = () => { editing = null; drawStats(); };
+    const fail = (text) => { wrong.textContent = text; wrong.hidden = false; };
+    async function keep(e) {
+      e.preventDefault();
+      const hands = mine.map((m) => ({ cards: T.readCards(m.cards.value), result: m.result.value, doubled: m.doubled.checked })), dealer = T.readCards(house.value);
+      if (!dealer || hands.some((h) => !h.cards)) return fail('I can’t read those cards. Write them like 10♠ 7♣ or 10s 7c. The suit may be left out, and ? is a card nobody saw.');
+      if (!dealer.length || hands.some((h) => h.cards.length < 2)) return fail('Every hand needs at least two cards, and the dealer at least one.');
+      const i = rounds.findIndex((x) => sameHand(x, r));
+      const next = T.amend(B, rules(), rounds[i], { hands, dealer, bet: bet.value === '' ? null : Number(bet.value), profit: profit.value === '' ? null : Number(profit.value) }, goneBefore(r));
+      try { await api('/api/rounds', next); } catch (x) { return fail(`Not saved: ${x.message}. Is the reader window still open?`); }
+      rounds[i] = next;
+      if (last && last.start === r.start) last = next;
+      recountWith(r, next);
+      note('edited', { id: next.id, result: next.hands.map((h) => h.result), bet: next.bet, profit: next.profit });
+      close(); drawMoney(); render();
+    }
+    const field = (label, input) => el('div', { class: 'field' }, el('label', { htmlFor: input.id }, label), input), split = mine.length > 1;
+    return el('form', { class: 'edit-hand', onsubmit: keep, onkeydown: (e) => { if (e.key === 'Escape') close(); } },
+      ...mine.flatMap((m, i) => [field(split ? `Your cards, hand ${i + 1}` : 'Your cards', m.cards), field(split ? `Result, hand ${i + 1}` : 'Result', m.result), el('label', { class: 'tick' }, m.doubled, ' Doubled')]),
+      field('Dealer’s cards', house), field('Bet in chips', bet), field('Profit in chips', profit),
+      el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'primary' }, 'Save'), el('button', { type: 'button', onclick: close }, 'Cancel')), wrong);
+  }
+  // A corrected hand of this session also corrects the card count, unless the count started again after it.
+  function recountWith(was, now) {
+    if (was.session !== session || was.start < since) return;
+    const a = dealt(was), b = dealt(now);
+    for (const x of a.ranks) { const i = seen.lastIndexOf(x); if (i >= 0) seen.splice(i, 1); }
+    seen = seen.concat(b.ranks); unseen = Math.max(0, unseen - a.unseen + b.unseen); memo.clear();
   }
   function drawForget() {
     $('forget').hidden = !taught;
@@ -611,6 +712,16 @@
   $('file').addEventListener('change', (e) => { useFile(e.target.files[0]); e.target.value = ''; });
   $('stop').addEventListener('click', stop);
   $('csv').addEventListener('click', csv);
+  $('all-hands').addEventListener('click', () => { every = !every; drawRounds(); });
+  $('reset-data').addEventListener('click', async () => {
+    if (!window.confirm('Reset all saved live and practice stats, learned samples, logs, and table pictures? This cannot be undone.')) return;
+    try {
+      await save('/api/reset-data', {});
+      rounds = []; editing = null; taught = 0; model = R.prepare(window.CardModel); chipsNow = null;
+      $('reset-status').textContent = 'Saved stats reset. The current live hand and card count will clear when you start a new reader session.';
+      drawStats(); drawMoney(); drawForget();
+    } catch (e) { $('reset-status').textContent = `Could not reset saved stats: ${e.message}`; }
+  });
   for (const k of ['pictures', 'point', 'speak']) $(k).addEventListener('change', (e) => { store(`live-${k}`, e.target.checked ? 'yes' : 'no'); aim = ''; note('setting', { name: k, on: e.target.checked }); if (at) guide(); });
   $('forget').addEventListener('click', async () => { await save('/api/forget', {}); taught = 0; model = R.prepare(window.CardModel); drawForget(); });
   for (const i of document.querySelectorAll('input[name=mode]')) i.addEventListener('change', () => { mode = i.value; store('live-mode', mode); note('setting', { name: 'deck', value: mode }); render(); });

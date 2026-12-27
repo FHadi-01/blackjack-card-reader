@@ -79,7 +79,7 @@
         } else if (v && v.betting) {
           const end = limit();
           if (end) stop(end);
-          else if (same >= set.agree && time - since >= set.think) action = { kind: 'deal', bet: bet() };
+          else if (same >= set.agree && time - since >= set.think) action = { kind: 'deal', bet: set.betAmount || bet() };
           else phase = 'deciding';
         } else if (!ready || !plan || !plan.move) phase = v && v.hands.length ? 'reading' : 'waiting';
         else if (same < set.agree || time - since < set.think) phase = 'deciding';
@@ -93,6 +93,7 @@
     return {
       step, set,
       start() { on = true; why = ''; phase = 'waiting'; sent = null; since = 0; same = 0; sign = ''; tally.rounds = 0; tally.net = 0; tally.moves = 0; },
+      again() { sent = null; }, // the last action was not carried out, so offer it again
       stop(reason = 'Stopped by you.') { if (on) stop(reason); },
       finished(net) { tally.rounds++; tally.net += net || 0; }, // call once per finished hand
       get on() { return on; },
@@ -105,7 +106,23 @@
     return Math.max(1, Math.min(max, Math.round(edge / 0.0025)));
   }
 
-  const api = { createAutopilot, betFor, DEFAULTS };
+  /*
+   * What to bet on the next hand, in chips. While the house has the edge, every extra chip only loses
+   * more, so the least the table takes is best. With an edge for you: half of what the Kelly rule says,
+   * which is the edge as a part of your chips, divided by how much one hand swings (1.32 in blackjack).
+   * chips: what you have, or null when it cannot be read. Answers null while the edge is not known.
+   */
+  const TABLE = { least: 1000, most: 10000, step: 500 };
+  function wager({ edge, chips, least = TABLE.least, most = TABLE.most, step = TABLE.step }) {
+    if (typeof edge !== 'number') return null;
+    const known = typeof chips === 'number';
+    if (known && chips < least) return { bet: 0, why: 'short' };
+    if (edge <= 0 || !known) return { bet: least, why: edge <= 0 ? 'house' : 'unread' };
+    const want = Math.floor((chips * edge) / 1.32 / 2 / step) * step, top = Math.min(most, Math.floor(chips / step) * step);
+    return { bet: Math.max(least, Math.min(top, want)), why: want > least ? 'yours' : 'small' };
+  }
+
+  const api = { createAutopilot, betFor, wager, TABLE, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Autopilot = api;
 })(typeof self !== 'undefined' ? self : this);
