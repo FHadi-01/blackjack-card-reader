@@ -110,6 +110,16 @@ It tests:
 - Do split aces get only one card each?
 - What do these look like: split aces, the betting screen with chips down and Deal lit, a hand of six or more cards, and a dealer with five or more? The live reader has not been tested on them.
 
+## Check of 180 rounds, and what came out of it (2026-12-27)
+
+- **No sign of a rigged game.** 972 cards: ranks (p = 0.99) and suits (p = 0.43) are as even as chance. Never more than 6 copies of one card between shuffles. Busts when drawing: 31 of 109, 27 expected. Results from the last decision: 69 won, 67.5 predicted. In bets +7, where -0.7 was expected and luck alone gives 30 either way. Larger bets did not do unusually badly. This rules out heavy rigging only; a small bias takes many hundreds of rounds.
+- **The chips were lost through the size of the bet:** +30,500 in rounds of up to 5,000 chips, -53,000 in rounds of 7,000 and 8,000.
+- **The dealer's cards all stay in one row.** Only the player's fifth card starts a second one. The reader missed the dealer's fifth and sixth card in 7 rounds; fixed. Results were right, because they came from the badge.
+- **The gold BLACKJACK sign hangs over the dealer's total** and was read as a dealer's 21 in 8 rounds, which made the analysis page count too many dealer blackjacks. Fixed, also for saved rounds.
+- **Hit instead of Double** once (3 and 6 against 6): after a bet of 7,000 only 1,000 chips were left, so the game did not offer Double.
+- **The buy-in window** ("Take into game") opens when the chips are gone, covers the table and stopped the autopilot. Asked for by the user: tick Auto-rebuy and press Play. How a ticked box looks has not been seen; anything bright in the box counts. Not tried on the real iPad yet.
+- **Bet more when behind:** asked for by the user, who was told it loses more on average. The numbers are in the README.
+
 ## Automatic insurance (2026-12-27)
 
 The user requested automatic Yes/No and split handling. Insurance now follows the same advice shown by the live page, after a stable recognized prompt and lit target. It sends one answer per hand, tolerates delayed or unreadable frames, and stops if the prompt persists after the response timeout. The tournament sidebar remains non-blocking. Splits and doubles are exercised by the presser simulation.

@@ -97,6 +97,7 @@
       stop(reason = 'Stopped by you.') { if (on) stop(reason); },
       finished(net) { tally.rounds++; tally.net += net || 0; }, // call once per finished hand
       get on() { return on; },
+      get tally() { return { ...tally }; },
     };
   }
 

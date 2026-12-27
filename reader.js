@@ -11,13 +11,18 @@
   // rise: how much higher each card sits than the one before it.
   const DEALER = { top: 320.5, height: 55.5, width: 57.5, pitch: 23.6, scale: 0.9, rise: 0.5, left: 438 };
   const PLAYER = { top: 438, height: 62.5, width: 63, pitch: 23.4, scale: 1, rise: 1.25, starts: [383, 450.5, 526.5] };
-  const PER_ROW = 4;          // the fifth card starts a second row, on top of the first
+  const PER_ROW = 4;          // your fifth card starts a second row, on top of the first. The dealer's cards all stay in one row.
   const SECOND = { x: -3, y: 18.5 }; // where that row starts, compared with the first
   // The game's buttons and the player's betting circle.
   const BUTTONS = { stand: [934, 959], hit: [1134, 959], split: [934, 1028], double: [1134, 1028] };
   // Chip buttons on the rail and the center of the betting circle, in the same table units.
   // The game offers 1K, 1.5K, 2K, 3K and 5K chips; the autopilot combines them.
   const BETTING = { spot: [499, 527], chips: { 1000: [373, 584], 1500: [437, 592], 2000: [504, 596], 3000: [571, 592], 5000: [638, 584] } };
+  // The window "Take into game" that opens when the chips are gone: where to tap, and the words that prove it is that window.
+  const BUYIN = {
+    rebuy: [269, 671.5], play: [500, 838],
+    words: { 'TAKE INTO GAME': { x: 500, y: 192.5, w: 80, h: 12, unit: 3 }, 'Auto-rebuy at table': { x: 500, y: 673, w: 88, h: 10, unit: 3 }, PLAY: { x: 500, y: 838, w: 40, h: 16, unit: 2 } },
+  };
   const BUTTON_SIZE = [188, 60];
   const MAY_SAY = { stand: ['STAND', 'CLEAR', 'NO'], hit: ['HIT', 'REPEAT'], split: ['DOUBLE', 'UNDO'], double: ['DOUBLE', 'DEAL'] };
   const SPOT = { x: 499, y: 527, r: 52 };
@@ -172,7 +177,7 @@
   }
   function prepare(model) {
     const ready = (list) => (list || []).map((s) => ({ label: s.label, flat: flatten(decode(s.px)) }));
-    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits), chips: ready(model.chips), words: ready(model.words) };
+    return { ranks: ready(model.ranks), suits: ready(model.suits), digits: ready(model.digits), chips: ready(model.chips), words: ready(model.words), buyIn: ready(model.buyIn) };
   }
 
   // ---------- cards ----------
@@ -278,6 +283,13 @@
     return cards;
   }
   function readHand(v, row, l, r, model, covered) {
+    // The dealer's pale sleeve can look like more cards, but it has nothing printed on it.
+    const printed = (c) => c.state === 'read' || (c.state === 'unsure' && (c.score > 0.7 || !model.ranks.length));
+    if (row === DEALER) {
+      let n = cardsIn(row, l, r), cards = readRow(v, row, l, n, model);
+      while (n > PER_ROW && !printed(cards[n - 1])) cards = readRow(v, row, l, --n, model);
+      return { l, r: l + (n - 1) * row.pitch + row.width, cards };
+    }
     const count = Math.min(PER_ROW, cardsIn(row, l, r)), cards = readRow(v, row, l, count, model);
     const hand = { l, r: l + (count - 1) * row.pitch + row.width, cards };
     if (count < PER_ROW || covered) return hand;
@@ -288,8 +300,6 @@
     const run = runs(paperColumns(v, low, from, from + 6 * row.pitch + row.width, [12, 8, 4, 2, 0.5, -0.5, -1.5].map((d) => row.height - d * s)), from, 6, row.width - 14)[0];
     if (!run || run.l > l2 + 12) return hand;
     const more = readRow(v, low, l2, cardsIn(row, l2, run.r), model);
-    // The dealer's pale sleeve crosses this place too, but it has no card printed on it.
-    const printed = (c) => c.state === 'read' || (c.state === 'unsure' && (c.score > 0.7 || !model.ranks.length));
     while (more.length && !printed(more[more.length - 1])) more.pop();
     if (!more.length || !printed(more[0])) return hand;
     // It hides the suits of the cards behind it.
@@ -496,6 +506,29 @@
     return null;
   }
 
+  function buyInPatch(v, name, spare = 0) {
+    const s = BUYIN.words[name], w = s.w + 2 * spare, h = s.h + 2 * spare, g = v.grid(s.x - (w * s.unit) / 2, s.y - (h * s.unit) / 2, w, h, s.unit), ink = new Float32Array(w * h);
+    for (let i = 0; i < ink.length; i++) ink[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
+    return ink;
+  }
+  /*
+   * Is the "Take into game" window open? It covers the table, so `at` is where the table was last. The game's
+   * store has windows with a button too, so all three texts must be there: null when any is not.
+   * ticked: whether "Auto-rebuy at table" is ticked already.
+   */
+  function readBuyIn(img, at, model) {
+    if (!at || !model.buyIn || !model.buyIn.length) return null;
+    const v = view(img, at);
+    for (const name in BUYIN.words) {
+      const { w, h } = BUYIN.words[name], m = match(buyInPatch(v, name, 2), w + 4, { w, h }, model.buyIn.filter((s) => s.label === name));
+      if (m.score < 0.8) return null;
+    }
+    const [bx, by] = BUYIN.rebuy, plain = v.pixel(bx + 40, by).slice();
+    let marked = 0, n = 0;
+    for (let y = -8; y <= 8; y += 2) for (let x = -8; x <= 8; x += 2) { const p = v.pixel(bx + x, by + y); n++; if (Math.hypot(p[0] - plain[0], p[1] - plain[1], p[2] - plain[2]) > 60) marked++; }
+    return { ticked: marked / n > 0.1 };
+  }
+
   // Is anyone else playing? Both other seats show a plus sign when they are free.
   function seatFree(v, x, y) {
     let most = 0;
@@ -540,6 +573,9 @@
     const v = view(img, at), b = readButtons(img, at, v, model.words);
     const out = { hands: [], dealer: { cards: [], badge: null }, doubled: false, tray: null, buttons: b.lit, stage: b.stage, pointer: readPointer(v) };
 
+    // Gold there is the dealer's blackjack, or your own BLACKJACK sign, which hangs over the dealer's total. The cards tell.
+    const tens = ['10', 'J', 'Q', 'K'], natural = (cards) => { const r = cards.filter((c) => c.state === 'read').map((c) => (tens.includes(c.rank) ? '10' : c.rank)); return cards.length === 2 && r.every((x) => x === 'A' || x === '10') && new Set(r).size === r.length; };
+    const dealerBadge = (b, cards) => (b && b.kind === 'blackjack' && !natural(cards) ? null : b);
     // Dealer: the first card is always in the same place, even under the dealer's arm.
     const from = DEALER.left - 3, dCols = paperColumns(v, DEALER, from, 620); // the chip rack's white edge starts at 629
     let right = 0;
@@ -553,7 +589,7 @@
     } else if (right > DEALER.left + DEALER.width - 8) {
       const h = readHand(v, DEALER, DEALER.left, right, model);
       // Require a readable card, so the dealer's hand or printed text cannot count as one.
-      if (h.cards.some((c) => c.state !== 'covered')) out.dealer = { ...h, badge: readBadge(v, h.r + 26.5, 391, 1, model) };
+      if (h.cards.some((c) => c.state !== 'covered')) out.dealer = { ...h, badge: dealerBadge(readBadge(v, h.r + 26.5, 391, 1, model), h.cards) };
     }
     // Player hands: one in the middle, or two after a split.
     const pFrom = 300, sign = signUp(v);
@@ -587,7 +623,7 @@
     return out;
   }
 
-  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BETTING, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance };
+  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BETTING, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance, BUYIN, buyInPatch, readBuyIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Reader = api;
 })(typeof self !== 'undefined' ? self : this);

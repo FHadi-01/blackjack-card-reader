@@ -23,6 +23,7 @@
   let inView = 0;               // when the table was last in the picture; 0: not yet
   const purse = T.createPurse();
   let balance = null, calm = 0, chipsNow = null;
+  let home = null, buyIn = null; // where the table was when its buttons could last be read, and the game's buy-in window over it
   let stream = null, still = null, at = null, reading = null, state = null;
   let last = null;          // the finished hand still on show
   let choosing = null;      // card the player is naming
@@ -161,7 +162,7 @@
     const src = still || video, w = still ? still.width : video.videoWidth, h = still ? still.height : video.videoHeight;
     if (!w || !h || (!still && video.readyState < 2)) return null;
     const k = Math.min(1, MAX_WIDTH / w), W = Math.round(w * k), H = Math.round(h * k);
-    if (frame.width !== W || frame.height !== H) { frame.width = W; frame.height = H; at = null; }
+    if (frame.width !== W || frame.height !== H) { frame.width = W; frame.height = H; at = home = null; }
     fctx.drawImage(src, 0, 0, W, H);
     return fctx.getImageData(0, 0, W, H);
   }
@@ -177,6 +178,7 @@
     const time = Date.now();
     if (at) inView = time;
     reading = at && !at.zoom ? R.read(img, at, model) : null; // zoomed in, every card lies somewhere else
+    if (reading && reading.stage) { home = at; buyIn = null; } else { buyIn = still ? null : R.readBuyIn(img, home, model); if (buyIn) reading = null; }
     state = tracker.push(reading, time);
     if (!still) {
       recount(time);
@@ -241,7 +243,7 @@
     return memo.get(key);
   }
   const pilot = window.Autopilot.createAutopilot({ advise: (v, i) => odds(v, i).a, settings: { think: 0, agree: 2, tries: 1, patience: Infinity } });
-  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView(), wager: offer && offer.bet, insurance: state && state.asking && !blocked() ? insured() : null }), advise: (v, i) => odds(v, i).a, log: note });
+  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView(), wager: offer && offer.bet, chips: balance, buyIn, insurance: state && state.asking && !blocked() ? insured() : null }), advise: (v, i) => odds(v, i).a, log: note });
   let aim = '', needs = [], asked = null;
 
   // The mirrored picture only goes one way, so the "player" here shows you the button.

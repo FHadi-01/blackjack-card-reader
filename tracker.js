@@ -505,6 +505,11 @@
       else { if (r.id !== undefined) place.set(r.id, out.length); out.push(r); }
     }
     return out.map((r) => {
+      // The sign over your blackjack was once read as a dealer's 21.
+      if (r.dealer && !r.edited && r.hands && r.hands[0] && r.hands[0].result === 'blackjack' && r.dealer.total === 21 && r.dealer.cards.length > 1 && total(known(r.dealer.cards)) !== 21) {
+        const cards = r.dealer.cards.filter((x) => rankOf(x) !== '?'), problems = (r.problems || []).filter((x) => !/^dealer cards make/.test(x));
+        return { ...r, dealer: { cards, total: total(known(cards)) }, problems, complete: !problems.length };
+      }
       const c = r.dealer ? r.dealer.cards : [], n = c.findIndex((x) => rankOf(x) === '?');
       if (n < 2 || c.slice(n).some((x) => rankOf(x) !== '?')) return r;
       const cards = c.slice(0, n), t = total(cards.map(rankOf));

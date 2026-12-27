@@ -300,3 +300,51 @@ for (const answer of ['No', 'Yes']) test(`answers ${answer} to insurance from th
     expect(taps.length).toBe(1);
   } finally { await browser.close(); }
 });
+
+test('buys in again when the chips are gone, and never while the autopilot is off', async () => {
+  test.setTimeout(90000);
+  const browser = await pretend.open(chromium);
+  try {
+    const context = await browser.newContext({ viewport: { width: 1240, height: 940 } }), ipad = await context.newPage();
+    await ipad.setContent('<title>Pretend iPad</title><body style="margin:0;background:#111;overflow:hidden"><canvas id="c" width="1376" height="1032" style="position:absolute;left:60px;top:20px;width:1100px"></canvas><b id="clock" style="position:absolute;left:0;top:0;color:#444"></b>');
+    await ipad.evaluate(() => { let n = 0; setInterval(() => { document.getElementById('clock').textContent = ++n; }, 250); });
+    const AT = { x: 222, y: 13.66, k: 0.932 }, draw = (shot, seats, tick) => ipad.evaluate(async ([list, AT, tick]) => {
+      const x = document.getElementById('c').getContext('2d');
+      x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#111'; x.fillRect(0, 0, 1376, 1032);
+      for (const [shot, boxes] of list) {
+        const i = new Image(), f = AT.k / shot.k; i.src = shot.src; await i.decode();
+        for (const b of boxes || [null]) { x.save(); if (b) { x.beginPath(); x.rect(AT.x + b[0] * AT.k, AT.y + b[1] * AT.k, (b[2] - b[0]) * AT.k, (b[3] - b[1]) * AT.k); x.clip(); } x.setTransform(f, 0, 0, f, AT.x - shot.x * f, AT.y - shot.y * f); x.drawImage(i, 0, 0); x.restore(); }
+      }
+      if (tick) { x.fillStyle = '#fff'; x.fillRect(466, 632, 14, 14); }
+    }, [seats ? [[shot], [seats, [[-105, 565, 75, 745], [925, 565, 1105, 745]]]] : [[shot]], AT, tick]);
+    const table = () => draw(where('bet'), where('turn')), windowOpen = (tick) => draw({ src: pretend.picture('buy-in'), ...AT }, null, tick);
+    await table();
+    const taps = [], spot = (p) => P.aimAt(P.USUAL, ...p), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01;
+    mouse.act = async (what, x, y) => {
+      if (what !== 'press') return;
+      const name = near([x, y], spot(R.BUYIN.rebuy)) ? 'rebuy' : near([x, y], spot(R.BUYIN.play)) ? 'play' : 'other';
+      taps.push(name);
+      if (name === 'rebuy') await windowOpen(true); else if (name === 'play') await table();
+    };
+    const page = await context.newPage(); site.watch(page);
+    await page.goto(site.url); await pretend.choose(expect, page, ipad);
+    await page.locator('#ipad summary').click();
+    await page.getByRole('button', { name: 'Connect the iPad' }).click();
+    await page.locator('#ipad-aim').click();
+    await page.getByRole('button', { name: 'Yes, use this' }).click();
+    const go = page.locator('#ipad-go');
+    await expect(go).toBeEnabled();
+    await expect(page.locator('#ipad-more')).toBeChecked();
+    await windowOpen();
+    await page.waitForTimeout(3000);
+    expect(taps).toEqual([]);
+    await table();
+    await expect(go).toBeEnabled();
+    await go.click();
+    await windowOpen();
+    await expect.poll(() => taps.filter((t) => t !== 'other'), { timeout: 30000 }).toEqual(['rebuy', 'play']);
+    await expect.poll(() => taps.at(-1), { timeout: 15000 }).toBe('other'); // the next bet goes down
+    await expect(go).toHaveText('Stop (Esc)');
+    await page.keyboard.press('Escape');
+  } finally { await browser.close(); }
+});

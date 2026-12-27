@@ -48,6 +48,9 @@ function balances(name = 'balances') {
   return about.rows.map((text, i) => ({ text, view: R.view(img, { x: -390 * k, y: i * about.height * part - 880 * k, k }) }));
 }
 
+// Where the table lies behind the buy-in window in buy-in.png. The amount of chips owned is painted over there.
+const BUYIN_AT = { x: 222, y: 13.66, k: 0.932 };
+
 // Cut out once per run: the test builds a model without each screenshot in turn.
 const cut = {}, words = [], chips = [];
 function build(skip) {
@@ -69,9 +72,11 @@ function build(skip) {
     return b.cells.map((c, i) => ({ label: text[i], px: c.px, from: 'balances' }));
   }));
   model.words = words; model.chips = chips;
+  const buyIn = R.view(readPng(path.join(DIR, 'buy-in.png')), BUYIN_AT);
+  model.buyIn = Object.keys(R.BUYIN.words).map((label) => ({ label, px: R.encode(Uint8Array.from(R.buyInPatch(buyIn, label))), from: 'buy-in' }));
   return model;
 }
-module.exports = { build, balances, DIR };
+module.exports = { build, balances, DIR, BUYIN_AT };
 
 if (require.main === module) {
   const m = build();

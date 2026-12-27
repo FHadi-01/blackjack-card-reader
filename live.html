@@ -100,10 +100,11 @@
         <button id="ipad-link" type="button">Connect the iPad</button>
         <button id="ipad-aim" type="button" disabled>Set the aim</button>
       </div>
-      <p class="sub">The autopilot can also press by itself, at a table where you are alone, including with the Star Tournament sidebar showing. KamaGames’ terms ban bots, so your account is at risk while it does.</p>
+      <p class="sub">The autopilot can also press by itself, at a table where you are alone, including with the Star Tournament sidebar showing. KamaGames’ terms ban bots, so your account is at risk while it does. When your chips run out, it ticks Auto-rebuy and presses Play. Betting more when behind can win a loss back sooner, but on average it loses more.</p>
       <div class="controls">
         <label>Automatic bet <input id="ipad-bet" type="number" inputmode="numeric" min="1000" max="10000" step="500" value="4000" aria-label="Automatic bet in chips"> chips</label>
         <label class="tick"><input id="ipad-follow" type="checkbox"> Bet what is advised instead</label>
+        <label class="tick"><input id="ipad-more" type="checkbox"> Bet more when behind</label>
         <label>Stop after <select id="ipad-hands"><option>1</option><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>200</option></select> hands</label>
         <label>or down <select id="ipad-loss"><option>5</option><option selected>10</option><option>25</option><option>50</option></select> bets</label>
         <button id="ipad-go" type="button" class="primary" disabled>Start pressing</button>

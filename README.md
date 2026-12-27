@@ -67,7 +67,20 @@ The aim is remembered. Set it again after turning the iPad. If the black window 
 
 > **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has played over 100 hands by itself on a real iPad, including Split, Double and No to insurance. Yes to insurance is rarely right and was only tried on a pretend one, so watch it.
 
-Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**. Choose when it must stop, then press **Start pressing**. At the start of each hand it clears a leftover bet, places yours with the fewest chips, and presses Deal once the game shows it. If the game takes another amount than was meant, it stops after that hand.
+Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**. Choose when it must stop, then press **Start pressing**. At the start of each hand it clears a leftover bet, places yours with the fewest chips, and presses Deal once the game shows it. If the game takes another amount than was meant, it stops after that hand. It never tries to bet more chips than you have.
+
+**When your chips run out**, the game opens the window "Take into game". The autopilot then ticks **Auto-rebuy at table** and presses **Play**, each once, and goes on. It takes the amount the game has filled in. It recognises the window by its texts, so it never presses a button in the store, and it does not buy in after your limit on hands or losses.
+
+**Bet more when behind** is on until you untick it. For every 5 bets you are down in this run, it bets one bet more, up to the table's 10,000, and goes back to your normal bet once the loss is made up. A raised bet counts as several towards your loss limit. It does not change the odds. In 200,000 simulated runs of 200 hands at 1,000 chips:
+
+| | Normal bet | Bet more when behind |
+|---|---|---|
+| Runs that end ahead | 46% | 61% |
+| Average result | −1,100 | −1,350 |
+| Worst 1 in 20 runs lose at least | 27,000 | 56,500 |
+| Runs that hit a limit of 50 bets | 0.2% | 13% |
+
+The moves stay the best ones: a riskier move only loses more.
 
 It presses only while the picture proves all of this:
 

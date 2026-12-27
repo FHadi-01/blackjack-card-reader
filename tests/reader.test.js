@@ -253,3 +253,29 @@ test('sees the insurance question when the buttons are cut off the picture', () 
   const t = play([{ ...r, buttons: null }, 6]);
   assert.equal(t.last.asking, true);
 });
+
+test('reads all the dealer’s cards, also the fifth and sixth', () => {
+  const t = look('dealer-six');
+  assert.deepEqual(t.dealer.cards.map((c) => c.rank + c.suit), ['2h', '2s', '4h', '3d', '5c', '2c']);
+  assert.deepEqual(t.hands.map((h) => h.cards.map((c) => c.rank + c.suit)), [['4c', '5h', '6h']]);
+});
+
+test('the sign over your blackjack is not the dealer’s total', () => {
+  const t = look('blackjack-sign');
+  assert.deepEqual(t.dealer.cards.map((c) => c.rank + c.suit), ['Qh', '8c']);
+  assert.equal(t.dealer.badge, null);
+  assert.equal(R.badgeTotal(look('40').dealer.badge), 21); // the dealer's own blackjack is gold too
+  const old = { id: 'a', hands: [{ cards: ['Qd', 'Ac'], total: 21, result: 'blackjack', net: 1.5 }], dealer: { cards: ['7s', '4d'], total: 21 }, complete: false, problems: ['dealer cards make 11 but the game showed 21'] };
+  const [fixed] = T.latest([old]);
+  assert.deepEqual([fixed.dealer.total, fixed.complete, fixed.problems], [11, true, []]);
+});
+
+test('knows the buy-in window by its words, and nothing else', () => {
+  const { BUYIN_AT } = require('../tools/build-model.js'), img = shot('buy-in');
+  assert.deepEqual(R.readBuyIn(img, BUYIN_AT, MODEL), { ticked: false });
+  for (const n of [...Object.keys(LABELS), 'bet', 'turn']) { const i = shot(n); assert.equal(R.readBuyIn(i, R.locate(i), MODEL), null, n); }
+  const paint = (x0, y0, x1, y1, c) => { const data = img.data.slice(); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set([...c, 255], (y * img.width + x) * 4); return { ...img, data }; };
+  assert.deepEqual(R.readBuyIn(paint(466, 632, 480, 646, [240, 240, 240]), BUYIN_AT, MODEL), { ticked: true });
+  // Without any one of the three texts it could be a window of the store.
+  for (const box of [[580, 170, 800, 215], [560, 620, 815, 660], [640, 770, 740, 820]]) assert.equal(R.readBuyIn(paint(...box, [30, 70, 130]), BUYIN_AT, MODEL), null);
+});

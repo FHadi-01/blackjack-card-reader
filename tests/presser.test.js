@@ -423,3 +423,64 @@ test('autoplay splits pairs and finishes both hands, and doubles when offered', 
   assert.ok(r.pressed.includes('double'));
   assert.ok(r.records.some((r) => r.hands.length === 2 && r.hands.every((h) => Number.isFinite(h.net))));
 });
+
+// The betting screen, then the buy-in window until Play is pressed.
+function broke({ takesTick = true, takesPlay = true } = {}) {
+  const pressed = []; let time = 0, open = false, ticked = false, chips = 0;
+  const presser = P.createPresser({ createAutopilot, advise: () => null, press: async (b) => { pressed.push(b); if (b === 'rebuy' && takesTick) ticked = !ticked; if (b === 'play' && takesPlay) { open = false; chips = 50000; } } });
+  const now = () => ({ connected: true, aimed: true, wager: chips ? 1000 : 0, chips, buyIn: open ? { ticked } : null, reading: open ? null : { stage: 'bet', buttons: NONE, alone: true }, state: null, view: open ? null : {} });
+  const run = async (n) => { let s; for (let i = 0; i < n; i++) { s = presser.step(now(), (time += 160)); await settle(); } return s; };
+  return { presser, pressed, now, run, show(t = false) { open = true; ticked = t; } };
+}
+
+test('when the chips are gone it ticks Auto-rebuy once, presses Play once and goes on', async () => {
+  const r = broke();
+  await r.run(1); r.presser.start(r.now(), { hands: 25, loss: 50, bet: 1000 });
+  await r.run(20); // too few chips: it waits for the window instead of stopping or betting
+  assert.deepEqual(r.pressed, []);
+  r.show();
+  await r.run(30);
+  assert.deepEqual(r.pressed, ['rebuy', 'play', 'chip-1000', 'wager']);
+  assert.equal(r.presser.on, true);
+});
+
+test('a ticked box stays ticked, and a window that does not answer is left to you', async () => {
+  const a = broke(); await a.run(1); a.presser.start(a.now(), { hands: 25, loss: 50 }); a.show(true); await a.run(15);
+  assert.equal(a.pressed[0], 'play');
+  const b = broke({ takesTick: false, takesPlay: false }); await b.run(1); b.presser.start(b.now(), { hands: 25, loss: 50 }); b.show();
+  const s = await b.run(120);
+  assert.deepEqual(b.pressed, ['rebuy', 'play']); // each once, although nothing happened
+  assert.match(s.why, /buy-in window is still there/);
+  const c = broke(); await c.run(1); c.show(); await c.run(30); // the autopilot is off
+  assert.deepEqual(c.pressed, []);
+  const d = broke(); await d.run(1); d.presser.start(d.now(), { hands: 25, loss: 1 }); d.presser.finished({ hands: [{ net: -1 }] }); d.show(); await d.run(30);
+  assert.deepEqual(d.pressed, []); // the loss limit also holds back new chips
+  assert.equal(d.presser.on, false);
+  const e = broke(); await e.run(1); e.presser.start(e.now(), { hands: 25, loss: 50 });
+  assert.match((await e.run(120)).why, /not enough chips/); // and no window ever comes
+});
+
+test('bets more when behind, within every limit', async () => {
+  assert.deepEqual([0, 4999, 5000, 10000, 80000, -9000].map((d) => P.raised(1000, d)), [1000, 1000, 2000, 3000, 10000, 1000]);
+  assert.deepEqual([P.raised(8000, 40000), P.raised(8000, 39000)], [10000, 8000]);
+  const plain = rehearsal({ seed: 9 }); await plain.tick(); plain.presser.start(plain.now(), { hands: 200, loss: 20, bet: 1000 }); await plain.run(40000);
+  assert.deepEqual([...new Set(plain.bets)], [1000]);
+  let most = 0;
+  for (let seed = 1; seed < 7; seed++) {
+    const r = rehearsal({ seed }); await r.tick(); r.presser.start(r.now(), { hands: 200, loss: 20, bet: 1000, more: true }); await r.run(40000);
+    let net = 0, units = 0;
+    r.records.forEach((x, i) => {
+      assert.equal(r.bets[i], P.raised(1000, -net));
+      assert.ok(units > -20, 'no hand after the limit');
+      const won = x.hands.reduce((a, h) => a + h.net, 0); net += won * r.bets[i]; units += (won * r.bets[i]) / 1000; // a raised bet counts as several
+    });
+    most = Math.max(most, ...r.bets);
+  }
+  assert.ok(most > 1000);
+});
+
+test('never bets more chips than there are', async () => {
+  const r = rehearsal({ change: (n) => { n.chips = 3400; } }); await r.tick();
+  r.presser.start(r.now(), { hands: 2, loss: 50, bet: 7000, more: true }); await r.run();
+  assert.deepEqual([...new Set(r.bets)], [3000]);
+});

@@ -7,7 +7,7 @@
 
   const REST = [1100, 868]; // empty carpet above the buttons. A pointer left on a button would hide its word.
 
-  // picture(): { at, frame, live }. look(): { reading, state, view, wager }. advise: as for the autopilot.
+  // picture(): { at, frame, live }. look(): { reading, state, view, wager, chips, buyIn }. advise: as for the autopilot.
   window.Ipad = function createIpad({ picture, look, advise, log = () => {} }) {
     let link = { state: 'off', text: '' }, aim = loadJson('ipad-aim-1'), aiming = null, starting = null, note = '', shown = '', now = null, broke = '', hush = 0, running = false, asked = '';
 
@@ -19,7 +19,7 @@
       log('press', { ...at, sent: true });
     }
     const place = (button) => {
-      const target = button === 'wager' ? R.BETTING.spot : button.startsWith('chip-') ? R.BETTING.chips[Number(button.slice(5))] : R.BUTTONS[button];
+      const target = button === 'rebuy' || button === 'play' ? R.BUYIN[button] : button === 'wager' ? R.BETTING.spot : button.startsWith('chip-') ? R.BETTING.chips[Number(button.slice(5))] : R.BUTTONS[button];
       return P.aimAt(aim, ...target);
     };
     const presser = P.createPresser({ createAutopilot: window.Autopilot.createAutopilot, advise, press: async (button) => { await press(place(button), { by: 'autopilot', button }); await rest(); } });
@@ -124,7 +124,7 @@
       try { await rest(); } catch (e) { if (starting !== mine) return; starting = null; note = `Could not start: ${e.message}`; return draw(); }
       if (starting !== mine) return; // stopped while the pointer was still on its way
       starting = null;
-      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked });
+      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked, more: $('ipad-more').checked });
       step(Date.now()); draw();
     }
     function step(time) {
@@ -171,7 +171,7 @@
       $('ipad-aim').disabled = on || link.state !== 'connected';
       $('ipad-go').textContent = on ? 'Stop (Esc)' : 'Start pressing';
       $('ipad-go').disabled = !on && (!now || !now.ready);
-      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
+      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
       $('ipad-checks').replaceChildren(C.checks(now ? now.rules : []));
       $('view').classList.toggle('aiming', !!aiming && !aiming.check);
       $('view').classList.toggle('tappable', !!aim && !aiming && !on && tick.checked && link.state === 'connected' && picture().live);
@@ -197,6 +197,8 @@
     if (savedBet >= 1000 && savedBet <= 10000) $('ipad-bet').value = String(Math.round(savedBet / 500) * 500);
     $('ipad-follow').checked = load('ipad-follow') === 'yes';
     $('ipad-follow').addEventListener('change', (e) => { store('ipad-follow', e.target.checked ? 'yes' : 'no'); draw(); });
+    $('ipad-more').checked = load('ipad-more') !== 'no';
+    $('ipad-more').addEventListener('change', (e) => store('ipad-more', e.target.checked ? 'yes' : 'no'));
     for (const k of ['hands', 'loss']) { const s = $(`ipad-${k}`), v = load(`ipad-${k}`); if (v && [...s.options].some((o) => o.value === v)) s.value = v; s.addEventListener('change', () => store(`ipad-${k}`, s.value)); }
     $('ipad-link').addEventListener('click', () => { const on = !joined(); store('ipad-on', on ? 'yes' : 'no'); ask({ do: on ? 'start' : 'stop' }); });
     $('ipad-aim').addEventListener('click', () => { if (aiming) { aiming = null; draw(); } else startAim(!aim); });
