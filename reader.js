@@ -20,7 +20,7 @@
   const BETTING = { spot: [499, 527], chips: { 1000: [373, 584], 1500: [437, 592], 2000: [504, 596], 3000: [571, 592], 5000: [638, 584] } };
   // The window "Take into game" that opens when the chips are gone: where to tap, and the words that prove it is that window.
   const BUYIN = {
-    rebuy: [269, 671.5], play: [500, 838],
+    rebuy: [269, 671.5], play: [500, 838], wide: 351, // how wide the green button is
     words: { 'TAKE INTO GAME': { x: 500, y: 192.5, w: 80, h: 12, unit: 3 }, 'Auto-rebuy at table': { x: 500, y: 673, w: 88, h: 10, unit: 3 }, PLAY: { x: 500, y: 838, w: 40, h: 16, unit: 2 } },
   };
   const BUTTON_SIZE = [188, 60];
@@ -506,22 +506,45 @@
     return null;
   }
 
-  function buyInPatch(v, name, spare = 0) {
-    const s = BUYIN.words[name], w = s.w + 2 * spare, h = s.h + 2 * spare, g = v.grid(s.x - (w * s.unit) / 2, s.y - (h * s.unit) / 2, w, h, s.unit), ink = new Float32Array(w * h);
+  function buyInPatch(v, name, spare = 0, dx = 0, dy = 0) {
+    const s = BUYIN.words[name], w = s.w + 2 * spare, h = s.h + 2 * spare, g = v.grid(s.x + dx - (w * s.unit) / 2, s.y + dy - (h * s.unit) / 2, w, h, s.unit), ink = new Float32Array(w * h);
     for (let i = 0; i < ink.length; i++) ink[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
     return ink;
   }
+  // The wide green button: its middle and width in pixels, or null.
+  function greenButton({ width: W, height: H, data }) {
+    const step = Math.max(1, Math.round(W / 700)), rows = [];
+    for (let y = 0; y < H; y += step) {
+      let l = -1, r = -1, best = null; // the longest green stretch; the word in the middle is only a gap
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4, g = data[i + 1];
+        if (!(g > 55 && g > data[i] * 1.35 && g > data[i + 2] * 1.5)) continue;
+        if (l < 0 || x - r > W * 0.06) l = x;
+        r = x;
+        if (!best || r - l > best.r - best.l) best = { l, r };
+      }
+      if (best && best.r - best.l > W * 0.12) rows.push({ y, ...best });
+    }
+    if (rows.length < 4) return null;
+    const l = median(rows.map((q) => q.l)), r = median(rows.map((q) => q.r)), mine = rows.filter((q) => Math.abs(q.l - l) < W * 0.01 && Math.abs(q.r - r) < W * 0.01);
+    if (mine.length < 4) return null;
+    const top = mine[0].y, low = mine[mine.length - 1].y, wide = r - l + 1, tall = low - top + step;
+    return mine.length * step > tall * 0.8 && tall / wide > 0.17 && tall / wide < 0.31 ? { x: (l + r + 1) / 2, y: (top + low + step) / 2, wide } : null;
+  }
+  const median = (a) => a.slice().sort((p, q) => p - q)[a.length >> 1];
   /*
-   * Is the "Take into game" window open? It covers the table, so `at` is where the table was last. The game's
+   * Is the "Take into game" window open? It covers the table, so it is found by its green button. The game's
    * store has windows with a button too, so all three texts must be there: null when any is not.
    * ticked: whether "Auto-rebuy at table" is ticked already.
    */
-  function readBuyIn(img, at, model) {
-    if (!at || !model.buyIn || !model.buyIn.length) return null;
-    const v = view(img, at);
+  function readBuyIn(img, model) {
+    const b = model.buyIn && model.buyIn.length ? greenButton(img) : null;
+    if (!b) return null;
+    const k = b.wide / BUYIN.wide, v = view(img, { x: b.x - BUYIN.play[0] * k, y: b.y - BUYIN.play[1] * k, k });
     for (const name in BUYIN.words) {
-      const { w, h } = BUYIN.words[name], m = match(buyInPatch(v, name, 2), w + 4, { w, h }, model.buyIn.filter((s) => s.label === name));
-      if (m.score < 0.8) return null;
+      const { w, h, unit } = BUYIN.words[name], samples = model.buyIn.filter((s) => s.label === name);
+      // Half steps too: thin letters between two cells would look too faint.
+      if (![0, 0.5].some((dx) => [0, 0.5].some((dy) => match(buyInPatch(v, name, 3, dx * unit, dy * unit), w + 6, { w, h }, samples).score > 0.8))) return null;
     }
     const [bx, by] = BUYIN.rebuy, plain = v.pixel(bx + 40, by).slice();
     let marked = 0, n = 0;
@@ -623,7 +646,7 @@
     return out;
   }
 
-  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BETTING, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance, BUYIN, buyInPatch, readBuyIn };
+  const api = { locate, read, prepare, badgeTotal, balanceValue, decode, encode, view, RANK, SUIT, DIGIT, DEALER, PLAYER, MIN_TABLE, BUTTONS, BETTING, BUTTON_SIZE, SPOT, wordAt, wordPatch, readBalance, BUYIN, buyInPatch, greenButton, readBuyIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Reader = api;
 })(typeof self !== 'undefined' ? self : this);

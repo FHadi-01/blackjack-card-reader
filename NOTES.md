@@ -117,7 +117,7 @@ It tests:
 - **The dealer's cards all stay in one row.** Only the player's fifth card starts a second one. The reader missed the dealer's fifth and sixth card in 7 rounds; fixed. Results were right, because they came from the badge.
 - **The gold BLACKJACK sign hangs over the dealer's total** and was read as a dealer's 21 in 8 rounds, which made the analysis page count too many dealer blackjacks. Fixed, also for saved rounds.
 - **Hit instead of Double** once (3 and 6 against 6): after a bet of 7,000 only 1,000 chips were left, so the game did not offer Double.
-- **The buy-in window** ("Take into game") opens when the chips are gone, covers the table and stopped the autopilot. Asked for by the user: tick Auto-rebuy and press Play. How a ticked box looks has not been seen; anything bright in the box counts. Not tried on the real iPad yet.
+- **The buy-in window** ("Take into game") is found by its green button and three texts, not by where the table was, so the picture may change size. It opens when the chips are gone, covers the table and stopped the autopilot. Asked for by the user: tick Auto-rebuy and press Play. How a ticked box looks has not been seen; anything bright in the box counts. Not tried on the real iPad yet.
 - **Bet more when behind:** asked for by the user, who was told it loses more on average. The numbers are in the README.
 
 ## Automatic insurance (2026-12-27)

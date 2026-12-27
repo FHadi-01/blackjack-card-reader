@@ -342,8 +342,9 @@ test('buys in again when the chips are gone, and never while the autopilot is of
     await expect(go).toBeEnabled();
     await go.click();
     await expect(page.locator('#ipad-status')).toContainText('0 hands'); // it really runs; until then it needs to see the table
+    await ipad.setViewportSize({ width: 1240, height: 886 }); // the shared picture may change size at any moment
     await windowOpen();
-    await expect.poll(() => taps.filter((t) => t !== 'other'), { timeout: 30000 }).toEqual(['rebuy', 'play']);
+    await expect.poll(() => taps.filter((t) => t !== 'other'), { timeout: 30000, message: 'taps on the buy-in window' }).toEqual(['rebuy', 'play']).catch(async (e) => { throw new Error(`${e.message}\nThe page said: ${await page.locator('#ipad-status').textContent()}`); });
     await expect.poll(() => taps.at(-1), { timeout: 15000 }).toBe('other'); // the next bet goes down
     await expect(go).toHaveText('Stop (Esc)');
     await page.keyboard.press('Escape');
