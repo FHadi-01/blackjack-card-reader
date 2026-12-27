@@ -57,7 +57,9 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **Tested:** publishing the mouse on this PC, every rule, and whole hands on a pretend iPad through real screen capture.
 - **Tested on the real iPad (2026-12-27):** pairing, pointing, and taps on the Chat and Dealer tabs. Five hands in a row by itself on a pretend iPad with a picture 0.9 seconds late.
 - **Five whole hands by itself on the real iPad (2026-12-27, 11:03 to 11:05 UTC):** No to insurance (pressed once), 1,000-chip bets, Deal, Hit and Stand. Three wins, one blackjack, one draw: 51,000 to 55,500 chips. It stopped by itself at the limit of 5. The Star Tournament panel was showing.
-- **Not tested on the real iPad:** pressing Split, Double or Yes to insurance by itself, and bets other than 1,000 chips. Those only ran on the pretend iPad or in unit tests.
+- **Over 100 hands by itself on the real iPad (2026-12-27):** 8 doubles, 4 splits (aces, eights, twos, sevens) and No to 10 insurance questions, each pressed once. All 144 moves in the log were the best ones. Bets of 5,000, 7,000 and 8,000 chips were taken as meant.
+- **Split aces:** each ace got one card. With ace and 10 the game still lit Stand, Hit and Double, and Stand was pressed.
+- **Not tested on the real iPad:** Yes to insurance. It is right only when more than 1 in 3 unseen cards are worth ten; the most seen so far was 32.4%. It is tested through the whole page on a pretend iPad, with 30 small cards gone. Yes is in the same place as Hit, which works.
 
 ## The look (2026-12-26)
 

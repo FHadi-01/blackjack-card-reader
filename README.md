@@ -65,7 +65,7 @@ The aim is remembered. Set it again after turning the iPad. If the black window 
 
 #### Let it press by itself
 
-> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has played five whole hands by itself on a real iPad, including No to insurance. Split, Double and Yes to insurance by itself were only tried on a pretend one, so watch it.
+> **Your account is at risk.** The game's terms ban bots, and accounts can be closed without warning. It has played over 100 hands by itself on a real iPad, including Split, Double and No to insurance. Yes to insurance is rarely right and was only tried on a pretend one, so watch it.
 
 Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**. Choose when it must stop, then press **Start pressing**. At the start of each hand it clears a leftover bet, places yours with the fewest chips, and presses Deal once the game shows it. If the game takes another amount than was meant, it stops after that hand.
 

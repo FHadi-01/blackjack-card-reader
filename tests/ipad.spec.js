@@ -253,7 +253,7 @@ test('a click in the picture or a key is one tap on the iPad, with the tournamen
 });
 
 
-test('answers insurance from the displayed advice and saves the finished hand', async () => {
+for (const answer of ['No', 'Yes']) test(`answers ${answer} to insurance from the displayed advice and saves the finished hand`, async () => {
   test.setTimeout(90000);
   const browser = await pretend.open(chromium);
   try {
@@ -270,6 +270,11 @@ test('answers insurance from the displayed advice and saves the finished hand', 
     const taps = [];
     mouse.act = async (what, x, y) => { if (what === 'press') taps.push([x, y]); };
     const page = await context.newPage(); site.watch(page);
+    // Yes is only right when many small cards are gone. So pretend that 30 of them were seen before; the page still decides by itself.
+    if (answer === 'Yes') await page.route('**/tracker.js', async (route) => {
+      const real = await route.fetch();
+      await route.fulfill({ response: real, body: `${await real.text()};{ const real = Tracker.insurance; Tracker.insurance = (o) => real({ ...o, seen: [...(o.seen || []), ...'23456'.repeat(6)] }); }` });
+    });
     await page.goto(site.url); await pretend.choose(expect, page, ipad);
     await page.locator('#ipad summary').click();
     await page.getByRole('button', { name: 'Connect the iPad' }).click();
@@ -277,13 +282,13 @@ test('answers insurance from the displayed advice and saves the finished hand', 
     await expect(page.locator('#aim-help')).toContainText('Is it on each one?');
     await page.getByRole('button', { name: 'Yes, use this' }).click();
     await show('39');
-    await expect(page.locator('#odds')).toContainText('No insurance');
+    await expect(page.locator('#odds')).toContainText(answer === 'Yes' ? 'Take insurance' : 'No insurance');
     await page.locator('#ipad-hands').selectOption('1');
     await page.getByRole('button', { name: 'Start pressing' }).click();
     await expect.poll(() => taps.length).toBe(1);
-    const target = P.aimAt(P.USUAL, ...R.BUTTONS.stand);
+    const target = P.aimAt(P.USUAL, ...R.BUTTONS[answer === 'Yes' ? 'hit' : 'stand']);
     expect(Math.hypot(taps[0][0] - target[0], taps[0][1] - target[1])).toBeLessThan(0.001);
-    await page.waitForTimeout(1600); // delayed picture must not repeat No
+    await page.waitForTimeout(1600); // delayed picture must not repeat the answer
     expect(taps.length).toBe(1);
     await show('40');
     await expect(page.locator('#odds')).toContainText('Lost');
