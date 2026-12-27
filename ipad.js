@@ -30,6 +30,7 @@
     function startAim() {
       if (!picture().at) { note = 'Choose the iPad window first, with the table showing.'; return draw(); }
       note = ''; aiming = { pairs: [], check: false }; nextSpot();
+      $('view').scrollIntoView({ block: 'center' }); // the clicks go in the picture, which may be far up the page
     }
     async function nextSpot() {
       const spot = P.TARGETS[aiming.pairs.length];
