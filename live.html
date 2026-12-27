@@ -58,6 +58,15 @@
       <div id="ask" class="ask" hidden></div>
     </section>
 
+    <section class="rules" aria-labelledby="resetTitle">
+      <div class="stats-head">
+        <h2 id="resetTitle">Start from zero</h2>
+        <button id="reset-data" type="button">Reset every statistic</button>
+      </div>
+      <p class="sub">Clears your hands, profit and loss, the card count, practice, the log, cards you taught me and the table pictures. This cannot be undone.</p>
+      <p id="reset-status" class="status" role="status"></p>
+    </section>
+
     <section class="rules" aria-labelledby="countTitle">
       <div class="stats-head">
         <h2 id="countTitle">Cards played</h2>
@@ -69,13 +78,6 @@
     <section class="rules" aria-labelledby="moneyTitle">
       <h2 id="moneyTitle">Profit and loss</h2>
       <div id="money"></div>
-    </section>
-
-    <section class="rules" aria-labelledby="resetTitle">
-      <h2 id="resetTitle">Reset saved stats</h2>
-      <p class="sub">Clear saved live and practice hands, learned card samples, and table pictures. This cannot be undone.</p>
-      <button id="reset-data" type="button">Reset all saved stats</button>
-      <p id="reset-status" class="status" role="status"></p>
     </section>
 
     <section class="rules" aria-labelledby="statsTitle">
@@ -105,10 +107,12 @@
         <label>Automatic bet <input id="ipad-bet" type="number" inputmode="numeric" min="1000" max="10000" step="500" value="4000" aria-label="Automatic bet in chips"> chips</label>
         <label class="tick"><input id="ipad-follow" type="checkbox"> Bet what is advised instead</label>
         <label class="tick"><input id="ipad-more" type="checkbox"> Bet more when behind</label>
+        <label class="tick"><input id="ipad-deck" type="checkbox"> Stop when the deck is finished</label>
         <label>Stop after <select id="ipad-hands"><option>1</option><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>200</option></select> hands</label>
         <label>or down <select id="ipad-loss"><option>5</option><option selected>10</option><option>25</option><option>50</option></select> bets</label>
         <button id="ipad-go" type="button" class="primary" disabled>Start pressing</button>
       </div>
+      <p id="ipad-behind" class="sub"></p>
       <p id="ipad-status" class="status" role="status"></p>
       <div id="ipad-checks"></div>
     </details>

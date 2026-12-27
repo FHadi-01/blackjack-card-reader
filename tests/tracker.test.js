@@ -103,6 +103,16 @@ test('follows the chips through a win, a loss, a draw and a blackjack', () => {
   assert.deepEqual(end(1.5, 57500), money(5000, 7500, 57500));
 });
 
+test('the chips tell a double whose second stack was not seen', () => {
+  const at = (...steps) => chips([32000, ''], [30000, 1], ...steps).purse.doubled(1);
+  assert.equal(at([28000, 1], [28000, 'over']), true);
+  assert.equal(at([30000, 'over']), false);
+  assert.equal(at([29000, 1], [29000, 'over']), false); // insurance
+  assert.equal(at([30000, 'over'], [34000, 'over']), false);
+  const r = chips([32000, ''], [30000, 1], [28000, 1], [28000, 'over'], [28000, '', 5, rec(1, { ...hand(-2), doubled: true })], [26000, 2], [26000, 'over'], [26000, '', 5, rec(2, -1)]);
+  assert.deepEqual([r.told[1], r.told[2]], [money(2000, -4000, 28000), money(2000, -2000, 26000)]); // was read as a bet of 4,000
+});
+
 test('knows the profit even when the chips are paid after the cards are gone', () => {
   const r = chips([50000, ''], [45000, 1], [45000, 'over'], [45000, '', 5, rec(1, 1)], [55000, '', 40]);
   assert.deepEqual([r.told[1], r.later], [money(5000, 5000, 55000), []]);

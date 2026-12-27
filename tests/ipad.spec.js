@@ -118,6 +118,7 @@ test('aims, plays five hands by itself with an 8,000 bet, with the tournament si
     await expect(page.locator('#odds')).toContainText('Bet 1,000'); // the advice while the game waits for a bet
     await expect(page.locator('#hud')).toHaveText('Bet 1,000');
     await page.locator('#ipad-bet').fill('8000');
+    await page.locator('#ipad-deck').uncheck(); // the tray in the picture of the betting screen is empty, so every round looks like the end of a deck
     await page.locator('#ipad-hands').selectOption('5');
     await go.click();
     await expect.poll(() => pressed.length, { timeout: 40000 }).toBeGreaterThanOrEqual(5);
@@ -283,6 +284,7 @@ for (const answer of ['No', 'Yes']) test(`answers ${answer} to insurance from th
     await page.getByRole('button', { name: 'Yes, use this' }).click();
     await show('39');
     await expect(page.locator('#odds')).toContainText(answer === 'Yes' ? 'Take insurance' : 'No insurance');
+    await page.locator('#ipad-deck').uncheck(); // the tray in the picture of the betting screen is empty, so every round looks like the end of a deck
     await page.locator('#ipad-hands').selectOption('1');
     await page.getByRole('button', { name: 'Start pressing' }).click();
     await expect.poll(() => taps.length).toBe(1);

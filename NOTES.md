@@ -118,6 +118,10 @@ It tests:
 - **The gold BLACKJACK sign hangs over the dealer's total** and was read as a dealer's 21 in 8 rounds, which made the analysis page count too many dealer blackjacks. Fixed, also for saved rounds.
 - **Hit instead of Double** once (3 and 6 against 6): after a bet of 7,000 only 1,000 chips were left, so the game did not offer Double.
 - **The buy-in window** ("Take into game") is found by its green button and three texts, not by where the table was, so the picture may change size. It opens when the chips are gone, covers the table and stopped the autopilot. Asked for by the user: tick Auto-rebuy and press Play. How a ticked box looks has not been seen; anything bright in the box counts. Not tried on the real iPad yet.
+- **10/20 was read as 0/20** (ace and nine), so the total never matched and the autopilot waited forever. That total is the widest, and its 1 lay on the edge of the area searched. The player's area is now 8 units wider. The dealer's is not: there it picked up marks beside the total. Compared on 417 pictures: only the two misread 10/20 changed.
+- **The count was about 50 cards behind** in the deck of 23:08, because reloading the page threw it away. It is now kept in the browser for 6 hours. Decks ended after roughly 220 to 240 cards, so about 75 are never dealt.
+- **2 of 17 doubles were missed** by the look of the chips, which gave a wrong profit and once the false message that the game took 4,000 instead of 2,000. A second bet leaving your chips during the hand now proves a double. Rounds saved before stay as they were.
+- **The deck test now says the deck carries over** (67 hands, score 3.2).
 - **Bet more when behind:** asked for by the user, who was told it loses more on average. The numbers are in the README.
 
 ## Automatic insurance (2026-12-27)

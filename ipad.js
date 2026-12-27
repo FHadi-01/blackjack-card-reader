@@ -30,7 +30,9 @@
     const said = el('p', { class: 'tap-note', id: 'tap-note', role: 'status' }), nextStep = el('div', { class: 'next-step', id: 'ipad-next', hidden: true });
     $('speak').closest('label').after(tickRow); $('view').parentElement.append(said); $('view').parentElement.nextElementSibling.after(nextStep);
 
-    const facts = () => ({ connected: link.state === 'connected', aimed: !!aim && !aiming, ...look() });
+    const facts = () => { const seen = look(); return { connected: link.state === 'connected', aimed: !!aim && !aiming, ...seen, hold: seen.hold && $('ipad-deck').checked }; };
+    presser.net = Number(load('ipad-net')) || 0; // kept over reloads and restarts, until you reset
+    const keepNet = () => store('ipad-net', String(presser.net));
 
     // ---------- connecting ----------
 
@@ -133,7 +135,7 @@
       now = presser.step(facts(), time);
       if (now.on !== running) { running = now.on; log('pressing', running ? { on: true, hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value) } : { on: false, why: now.why, rounds: now.tally.rounds, net: now.tally.net }); }
       if (now.on) broke = ''; else if (was) broke = (now.rules.find((r) => !r.ok && r.stop === now.why) || {}).id || '';
-      const key = JSON.stringify([message(), now.on, now.ready, now.rules, link]);
+      const key = JSON.stringify([message(), now.on, now.ready, now.rules, link, presser.net, look().wager]);
       if (key !== shown) { shown = key; draw(); }
     }
 
@@ -171,7 +173,9 @@
       $('ipad-aim').disabled = on || link.state !== 'connected';
       $('ipad-go').textContent = on ? 'Stop (Esc)' : 'Start pressing';
       $('ipad-go').disabled = !on && (!now || !now.ready);
-      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
+      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = $('ipad-deck').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
+      const down = -presser.net, chips = (n) => Math.round(n).toLocaleString('en-US'), normal = $('ipad-follow').checked ? look().wager : Number($('ipad-bet').value);
+      $('ipad-behind').textContent = `Since your last reset you are ${down ? `${down > 0 ? 'down' : 'up'} ${chips(Math.abs(down))} chips` : 'even'}.${normal ? ` Next automatic bet: ${chips($('ipad-more').checked ? P.raised(normal, down) : normal)}, or less if you have fewer chips.` : ''}`;
       $('ipad-checks').replaceChildren(C.checks(now ? now.rules : []));
       $('view').classList.toggle('aiming', !!aiming && !aiming.check);
       $('view').classList.toggle('tappable', !!aim && !aiming && !on && tick.checked && link.state === 'connected' && picture().live);
@@ -191,14 +195,16 @@
     $('ipad-bet').addEventListener('change', () => {
       const input = $('ipad-bet');
       input.value = String(Math.max(1000, Math.min(10000, Math.round(Number(input.value) / 500) * 500 || 1000)));
-      store('ipad-bet', input.value);
+      store('ipad-bet', input.value); draw();
     });
     const savedBet = Number(load('ipad-bet'));
     if (savedBet >= 1000 && savedBet <= 10000) $('ipad-bet').value = String(Math.round(savedBet / 500) * 500);
     $('ipad-follow').checked = load('ipad-follow') === 'yes';
     $('ipad-follow').addEventListener('change', (e) => { store('ipad-follow', e.target.checked ? 'yes' : 'no'); draw(); });
     $('ipad-more').checked = load('ipad-more') !== 'no';
-    $('ipad-more').addEventListener('change', (e) => store('ipad-more', e.target.checked ? 'yes' : 'no'));
+    $('ipad-more').addEventListener('change', (e) => { store('ipad-more', e.target.checked ? 'yes' : 'no'); draw(); });
+    $('ipad-deck').checked = load('ipad-deck') !== 'no';
+    $('ipad-deck').addEventListener('change', (e) => store('ipad-deck', e.target.checked ? 'yes' : 'no'));
     for (const k of ['hands', 'loss']) { const s = $(`ipad-${k}`), v = load(`ipad-${k}`); if (v && [...s.options].some((o) => o.value === v)) s.value = v; s.addEventListener('change', () => store(`ipad-${k}`, s.value)); }
     $('ipad-link').addEventListener('click', () => { const on = !joined(); store('ipad-on', on ? 'yes' : 'no'); ask({ do: on ? 'start' : 'stop' }); });
     $('ipad-aim').addEventListener('click', () => { if (aiming) { aiming = null; draw(); } else startAim(!aim); });
@@ -215,6 +221,11 @@
     }, 1000);
     ask(); // it may still be connected from before this page was opened again
 
-    return { step, finished: (r) => presser.finished(r), halt(reason) { if (presser.on || starting) { broke = ''; presser.stop(reason); } starting = aiming = null; tapper.forget(); step(Date.now()); draw(); } };
+    return { step, finished(r) { presser.finished(r); keepNet(); }, paid(start, profit) { presser.paid(start, profit); keepNet(); },
+      get rounds() { return presser.rounds; },
+      // rounds: hands of this run in the deck that ended. None: you started at a fresh table, so there is nothing to stop.
+      deckDone(rounds) { if (rounds && $('ipad-deck').checked) presser.stop('The deck is finished, so I stopped. All its cards are listed under “Cards played”.'); },
+      reset() { if (presser.on || starting) { starting = null; presser.stop('Stopped by the reset.'); } presser.net = 0; keepNet(); step(Date.now()); draw(); },
+      halt(reason) { if (presser.on || starting) { broke = ''; presser.stop(reason); } starting = aiming = null; tapper.forget(); step(Date.now()); draw(); } };
   };
 })();

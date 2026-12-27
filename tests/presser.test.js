@@ -461,8 +461,8 @@ test('a ticked box stays ticked, and a window that does not answer is left to yo
 });
 
 test('bets more when behind, within every limit', async () => {
-  assert.deepEqual([0, 4999, 5000, 10000, 80000, -9000].map((d) => P.raised(1000, d)), [1000, 1000, 2000, 3000, 10000, 1000]);
-  assert.deepEqual([P.raised(8000, 40000), P.raised(8000, 39000)], [10000, 8000]);
+  assert.deepEqual([0, 1999, 2000, 4000, 80000, -9000].map((d) => P.raised(1000, d)), [1000, 1000, 2000, 3000, 10000, 1000]);
+  assert.deepEqual([P.raised(7000, 14000), P.raised(7000, 13000)], [10000, 7000]);
   const plain = rehearsal({ seed: 9 }); await plain.tick(); plain.presser.start(plain.now(), { hands: 200, loss: 20, bet: 1000 }); await plain.run(40000);
   assert.deepEqual([...new Set(plain.bets)], [1000]);
   let most = 0;
@@ -477,6 +477,29 @@ test('bets more when behind, within every limit', async () => {
     most = Math.max(most, ...r.bets);
   }
   assert.ok(most > 1000);
+});
+
+test('stopping and starting again does not forget how far you are behind', async () => {
+  const r = rehearsal(); await r.tick(); r.presser.net = -6000;
+  const go = async () => { r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000, more: true }); await r.run(); };
+  await go(); assert.equal(r.bets[0], 4000);
+  const down = -r.presser.net; assert.notEqual(down, 6000);
+  await go(); assert.equal(r.bets[1], P.raised(1000, down));
+  // A hand you played yourself counts too, and a payment that showed later is put right once.
+  r.presser.net = 0;
+  r.presser.finished({ start: 7, hands: [{ net: -1 }], profit: -7000 }); assert.equal(r.presser.net, -7000);
+  r.presser.paid(7, -14000); r.presser.paid(7, -14000); r.presser.paid(8, 500); assert.equal(r.presser.net, -14000);
+  r.presser.net = 0; assert.equal(r.presser.net, 0);
+});
+
+test('places no bet while the deck may just have ended', async () => {
+  let hold = true;
+  const r = rehearsal({ change: (n) => { n.hold = hold; } }); await r.tick();
+  r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000 });
+  assert.match((await r.run(60)).wait, /deck is finished/);
+  assert.deepEqual(r.pressed, []);
+  hold = false; await r.run();
+  assert.deepEqual(r.bets, [1000]);
 });
 
 test('never bets more chips than there are', async () => {

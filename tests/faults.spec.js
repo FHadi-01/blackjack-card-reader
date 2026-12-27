@@ -7,6 +7,8 @@ const path = require('path');
 const site = require('./site.js')(test, expect);
 const { SCREENS } = require('./pretend.js');
 const T = require('../tracker.js');
+const R = require('../reader.js');
+const P = require('../presser.js');
 
 // Runs in the page before its own scripts: window.W holds the picture that is "seen" and the time.
 function fake() {
@@ -186,4 +188,77 @@ test('a computer too slow for every picture skips some, and the page never freez
   expect(burst).toBeLessThanOrEqual(4);
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.locator('#status')).toContainText('Not connected');
+});
+
+test('keeps the count over a reload, lists the deck that ended, and one button resets everything', async ({ page }) => {
+  await open(page);
+  const played = page.locator('#count dd').first(), empty = (n) => [{ ...table('', 0, '', { tray: 0 }) }, n];
+  await play(page, EMPTY, TURN, LOST, EMPTY);
+  await expect(played).toHaveText('4 of 312');
+  await page.reload(); await share(page);
+  await expect(played).toHaveText('4 of 312');
+  await play(page, EMPTY, TURN, LOST, EMPTY);
+  await expect(played).toHaveText('8 of 312');
+  await play(page, empty(14));
+  await expect(played).toHaveText('0 of 312');
+  const ended = page.locator('#last-deck');
+  await expect(ended).toContainText('8 cards seen, 304 never dealt');
+  await expect(ended).toContainText('I did not see this deck from its first card');
+  await expect(ended.locator('.n')).toHaveText(['0', '0', '0', '2', '0', '0', '0', '0', '2', '2', '0', '0', '2']);
+  await play(page, EMPTY, TURN, LOST, EMPTY);
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(3);
+
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Reset every statistic' }).click();
+  await expect(page.locator('#reset-status')).toHaveText('Everything is back to zero.');
+  await expect(played).toHaveText('0 of 312');
+  await expect(ended).toHaveCount(0);
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(0);
+  await expect(page.locator('#ipad-behind')).toContainText('you are even');
+  await page.reload();
+  await expect(played).toHaveText('0 of 312');
+  expect(site.lines('rounds.jsonl')).toEqual([]);
+});
+
+test('says so when the reset did not work', async ({ page }) => {
+  await page.route('**/api/reset-data', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk full"}' }));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(site.url);
+  await page.getByRole('button', { name: 'Reset every statistic' }).click();
+  await expect(page.locator('#reset-status')).toContainText('Could not reset: disk full');
+});
+
+test('the autopilot raises the bet when behind, and stops when the deck is finished', async ({ page }) => {
+  const pressed = [], spots = { ...R.BUTTONS, wager: R.BETTING.spot, ...Object.fromEntries(Object.entries(R.BETTING.chips).map(([n, p]) => [`chip-${n}`, p])) };
+  await page.route('**/api/ipad', async (route) => {
+    const o = route.request().postDataJSON();
+    if (o && o.do === 'press') pressed.push(Object.keys(spots).find((n) => { const [x, y] = P.aimAt(P.USUAL, ...spots[n]); return Math.hypot(x - o.x, y - o.y) < 0.001; }));
+    await route.fulfill({ contentType: 'application/json', body: '{"state":"connected","text":"The iPad is connected."}' });
+  });
+  await page.addInitScript((aim) => { localStorage.setItem('ipad-aim-1', aim); localStorage.setItem('ipad-bet', '1000'); localStorage.setItem('ipad-net', '-4000'); }, JSON.stringify(P.USUAL));
+  await open(page);
+  // Slowly enough for the presses, which go through the server.
+  const slowly = (reading, n) => page.evaluate(async ([r, times]) => {
+    const { W } = window; W.at = { x: 150, y: 20, k: 0.7, width: 700, small: false }; W.reading = r;
+    for (let i = 0; i < times; i++) { W.now += 160; W.tick(); await new Promise((f) => setTimeout(f, 15)); }
+  }, [{ alone: true, ...reading }, n]);
+  const OFF = { stand: false, hit: false, split: false, double: false }, ALL = { stand: true, hit: true, split: true, double: true };
+  const bet = (buttons, tray = 0.9) => ({ ...table('', 0, '', { tray }), buttons }), hand = table('10h Ks', 20, '9c #', { house: 9 }), lost = table('10h Ks', 20, '9c 5d 7h', { house: 21, kind: 'lost' });
+  await slowly(hand, 8); await slowly(lost, 6); // a hand from before the run
+  await slowly(bet(OFF), 16);
+  await page.locator('#ipad summary').click();
+  await expect(page.locator('#ipad-behind')).toHaveText('Since your last reset you are down 4,000 chips. Next automatic bet: 3,000, or less if you have fewer chips.');
+  await expect(page.locator('#ipad-deck')).toBeChecked();
+  await expect(page.locator('#ipad-go')).toBeEnabled();
+  await page.locator('#ipad-go').click();
+  await expect(page.locator('#ipad-go')).toHaveText('Stop (Esc)');
+  await expect(async () => { await slowly(bet(OFF), 2); expect(pressed).toEqual(['chip-3000', 'wager']); }).toPass();
+  await expect(async () => { await slowly(bet(ALL), 2); expect(pressed.at(-1)).toBe('double'); }).toPass();
+  await expect(async () => { await slowly(hand, 2); expect(pressed.at(-1)).toBe('stand'); }).toPass();
+  await slowly({ ...lost, buttons: OFF }, 8);
+  const n = pressed.length;
+  await slowly(bet(OFF, 0), 40); // the tray is empty: the dealer shuffled
+  await expect(page.locator('#ipad-status')).toContainText('The deck is finished, so I stopped.');
+  await expect(page.locator('#last-deck')).toContainText('10 cards seen');
+  expect(pressed.length).toBe(n);
 });

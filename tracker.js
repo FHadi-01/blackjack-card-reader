@@ -648,7 +648,12 @@
       p.told = JSON.stringify(f);
       return f;
     }
-    return { push, money, updates() { const n = news; news = []; return n; } };
+    // The chips fell by a second bet while the hand was played: it was doubled, also when the second stack of chips was not seen.
+    function doubled(id) {
+      const p = [now, before].find((x) => x && x.id === id);
+      return !!p && !p.gap && p.bet !== null && p.low !== null && p.start - p.low === 2 * p.bet;
+    }
+    return { push, money, doubled, updates() { const n = news; news = []; return n; } };
   }
 
   /*

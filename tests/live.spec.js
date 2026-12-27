@@ -330,7 +330,7 @@ test('follows whole hands through live screen capture and saves them', async () 
     // Every card of both hands is counted: 2 6 6 + dealer, and 7 A + dealer.
     const cards = site.lines('rounds.jsonl').flatMap((r) => [...r.hands[0].cards, ...r.dealer.cards]).length;
     await expect(page.locator('#count dd').first()).toHaveText(`${cards} of 312`);
-    await expect(page.locator('#count dd').nth(1)).toHaveText(String(312 - cards));
+    await expect(page.locator('#count dd').nth(1)).toHaveText(`${312 - cards} about 75 are never dealt`);
     await page.getByRole('button', { name: 'Start counting again' }).click();
     await expect(page.locator('#count dd').first()).toHaveText('0 of 312');
     await page.getByText('Reshuffled every hand', { exact: true }).click();
