@@ -58,6 +58,7 @@ test('the analysis page measures saved hands', async ({ page }) => {
   await expect(page.locator('#report')).toContainText('Most costly mistakes');
   await expect(page.locator('#report')).toContainText('9 4');
   await expect(page.locator('.chart')).toHaveCount(1);
+  await expect(page.locator('.chart .end').filter({ hasText: 'Best moves' })).toHaveText('Best moves +1.2'); // one mistake of 0.21
   await page.getByRole('group', { name: 'Share of dealer results' }).getByText('Bust').hover();
   await expect(page.locator('.tip')).toContainText('100.0%');
   await page.locator('#who').selectOption('me');

@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const B = window.Blackjack, R = window.Reader, T = window.Tracker, O = window.Odds, C = window.Cockpit;
-  const { el, store, load, rules, api, sign, count: whole, plural, stamp, download, spreadsheet, SUITS, RESULTS, MOVES: NAMES } = window.Shared;
-  const { columns, chips } = window.Charts;
+  const { el, store, load, rules, api, sign, count: whole, plural, versus, stamp, download, spreadsheet, createLog, SUITS, RESULTS, MOVES: NAMES } = window.Shared;
+  const { line, columns, chips } = window.Charts;
   const $ = (id) => document.getElementById(id);
   const MAX_WIDTH = 1600;   // larger pictures are shrunk first; the cards stay sharp enough
   const session = new Date().toISOString();
@@ -17,8 +17,10 @@
   let model = { ranks: [], suits: [], digits: [] }, taught = 0;
   let rounds = [], mode = 'carry';
   // The card count: ranks seen since it started, how many cards went by unseen, and whether the
-  // discard tray was empty then (null: not known yet).
+  // discard tray was empty then (null: not known yet, 'missed': it started again after a missed shuffle).
   let seen = [], unseen = 0, fromShuffle = null, since = Date.now();
+  let filled = false, bare = 0; // were there cards in the tray, and for how many pictures is it empty with no hand on the table
+  let inView = 0;               // when the table was last in the picture; 0: not yet
   const purse = T.createPurse();
   let balance = null, calm = 0, chipsNow = null;
   let stream = null, still = null, at = null, reading = null, state = null;
@@ -29,6 +31,22 @@
 
   mode = load('live-mode') === 'fresh' ? 'fresh' : 'carry';
   for (const [k, usual] of [['pictures', true], ['point', true], ['speak', false]]) $(k).checked = load(`live-${k}`) ? load(`live-${k}`) === 'yes' : usual;
+
+  /*
+   * Everything this page notices is also written to a log on this PC, one line for each new fact: when,
+   * in which session and hand, and what. Never a name or a picture. A screenshot is only a try-out.
+   */
+  const log = createLog();
+  function note(type, fields = {}, time = Date.now(), start = state && state.start) {
+    if (!still) log.add({ time: new Date(time).toISOString(), session, ...(start ? { hand: stamp(start) } : {}), type, ...fields });
+  }
+  const journalNote = (type, fields, time) => {
+    const c = type === 'hand' || type === 'shuffle' ? tally() : null;
+    note(type, { ...fields, ...(c ? { deck: mode, played: c.before.length, missed: c.fresh ? 0 : unseen, ...counted(c.before) } : {}) }, time);
+  };
+  let journal = T.createJournal(journalNote), said = '', told = '';
+  const short = (x) => Number(x.toFixed(4));
+  const counted = (ranks) => { const c = O.count(without(ranks)); return { running: c.running, count: short(c.real) }; };
 
   // Saving problems must be visible, or hours of play could be lost quietly.
   const save = (path, body) => api(path, body).catch((e) => { trouble = `Not saved: ${e.message}. Is the reader window still open?`; showStatus(); });
@@ -41,6 +59,22 @@
   // Cards out of the deck before this hand. An empty discard tray means it was just shuffled.
   const shuffled = (tray) => tray !== null && tray < T.EMPTY_TRAY;
   const gone = (tray) => (mode === 'carry' && !shuffled(tray) ? seen : []);
+  function restart(clean, time, why) {
+    note('recount', { why, played: seen.length, missed: unseen, ...counted(seen) });
+    seen = []; unseen = 0; fromShuffle = clean; since = time; memo.clear();
+    render();
+  }
+  // Starts the count again as soon as it can be seen that the deck was shuffled.
+  function recount(time) {
+    const tray = reading ? reading.tray : null, { ranks, missed } = tally(), left = O.FULL.slice();
+    // Between hands: the tray had cards in it and now stays empty.
+    if (tray !== null && !shuffled(tray)) filled = true;
+    bare = !state && tray !== null && shuffled(tray) && reading.stage === 'bet' && !reading.hands.length && !reading.dealer.cards.length ? bare + 1 : 0;
+    if (filled && bare >= 10) { filled = false; if (seen.length || unseen) restart(true, time, 'shuffle'); }
+    // More cards went by than there are, or so many that the dealer would have shuffled long ago.
+    for (const r of ranks) left[T.value(r)]--;
+    if ((seen.length || unseen) && (left.some((n) => n < 0) || left.reduce((a, b) => a + b, 0) - missed < B.MIN_CARDS)) restart('missed', time, 'too many cards');
+  }
 
   // Your edge before a hand. Slow to work out, so once for each deck.
   const edges = new Map();
@@ -60,19 +94,25 @@
 
   function finished(s) {
     const rec = T.settle(s);
-    if (rec.emptyTray) { seen = []; unseen = 0; fromShuffle = true; since = rec.start; } else if (fromShuffle === null) fromShuffle = false;
-    const used = mode === 'carry' ? seen.slice() : [], out = dealt(rec);
+    if (!still && rec.emptyTray) { seen = []; unseen = 0; fromShuffle = true; since = rec.start; memo.clear(); } else if (!still && fromShuffle === null) fromShuffle = false;
+    const used = mode === 'carry' && !rec.emptyTray ? seen.slice() : [], out = dealt(rec);
     const record = {
       id: stamp(rec.start), session, source: 'live', deck: mode, ...rec, moves: T.review(B, rules(), rec, used),
-      edge: edgeWith(used), ...(mode === 'carry' ? { count: O.count(without(used)).real } : {}),
+      best: T.replay(B, rules(), rec, used), edge: edgeWith(used), ...(mode === 'carry' ? { count: O.count(without(used)).real } : {}),
     };
-    seen = seen.concat(out.ranks); unseen += out.unseen;
-    if (!still) Object.assign(record, purse.money(record));
+    if (!still) { seen = seen.concat(out.ranks); unseen += out.unseen; Object.assign(record, purse.money(record)); }
     last = record; choosing = null; pics = {};
     if (still) return; // a single screenshot is only a try-out
     ipad.finished(record);
     rounds.push(record);
     save('/api/rounds', record);
+    const time = Date.now();
+    journal.moves(record, time);
+    note('result', {
+      hands: record.hands.map((h) => ({ cards: h.cards.join(' '), total: h.total, result: h.result, net: h.net, ...(h.doubled ? { doubled: true } : {}) })), dealer: { cards: record.dealer.cards.join(' '), total: record.dealer.total },
+      bet: record.bet, profit: record.profit, chips: record.balance, best: record.best, edge: record.edge === null ? null : short(record.edge), complete: record.complete, problems: record.problems,
+    }, time, record.start);
+    log.send();
     drawStats(); drawMoney();
   }
 
@@ -84,13 +124,14 @@
     if (b !== null) { calm = b === balance ? calm + 1 : 1; balance = b; }
     purse.push(b, state, now);
     let changed = false;
-    if (calm >= 3 && balance !== chipsNow) { chipsNow = balance; changed = true; }
+    if (calm >= 3 && balance !== chipsNow) { note('chips', { chips: balance, was: chipsNow }, now); chipsNow = balance; changed = true; }
     for (const u of purse.updates()) {
       const i = rounds.findIndex((x) => x.session === session && x.start === u.start);
       if (i < 0) continue;
       rounds[i] = { ...rounds[i], ...u };
       if (last && last.start === u.start) last = rounds[i];
       save('/api/rounds', rounds[i]);
+      note('paid', { bet: u.bet, profit: u.profit, chips: u.balance }, now, u.start);
       changed = true;
     }
     if (changed) { drawStats(); drawMoney(); }
@@ -125,8 +166,14 @@
     // Ignore one-pixel wobble so the readings stay steady.
     if (!now || !at || !now.zoom !== !at.zoom || Math.abs(now.x - at.x) > 1 || Math.abs(now.y - at.y) > 2 || Math.abs(now.width - at.width) > 2) at = now;
     const time = Date.now();
+    if (at) inView = time;
     reading = at && !at.zoom ? R.read(img, at, model) : null; // zoomed in, every card lies somewhere else
     state = tracker.push(reading, time);
+    if (!still) {
+      recount(time);
+      journal.view(!at ? 'lost' : at.zoom ? 'zoomed' : at.small ? 'small' : 'found', at ? { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(at.width) } : {}, time);
+      journal.look(state, time);
+    }
     follow(time);
     if (state && last && state.start !== last.start) last = null;
     if (state && reading) {
@@ -139,7 +186,28 @@
     ipad.step(Date.now());
     const facts = JSON.stringify([state && [state.split, state.doubled, state.up, state.dealerDone, state.faceDown, state.dealerTotal, state.tray < T.EMPTY_TRAY, state.legal, state.active,
       [state.dealer, ...state.hands.map((h) => h.cards)].map((c) => c.map((x) => [x.rank, x.suit, x.ask])), state.hands.map((h) => [h.check, h.kind]), state.asking, state.over, state.turn], last && [last.id, last.profit], mode, blocked(), !at]);
-    if (facts !== shown) { shown = facts; render(); }
+    if (facts !== shown) { shown = facts; render(); noteAdvice(time); }
+  }
+
+  // What the page advised, with everything it knew at that moment.
+  function noteAdvice(time) {
+    if (still || !state || !reading || state.over || state.doubled || state.active === null) return;
+    const tell = (fields) => { const text = JSON.stringify([state.start, fields]); if (text !== told) { told = text; note('advice', fields, time); } };
+    if (state.asking) {
+      const side = insured();
+      if (side) tell({ best: side.take ? 'insurance' : 'no insurance', cards: state.hands[0].cards.map((x) => x.rank).join(' '), up: 'A', chance: short(side.chance), value: short(side.value) });
+      return;
+    }
+    const h = state.hands[state.active];
+    if (!h.known || h.check === 'differs' || h.cards.length < 2 || h.kind || !state.up) return;
+    const { a, d } = odds(asView(), state.active);
+    if (a.error || a.bust || a.natural || a.locked || h.total > 20) return;
+    const c = tally();
+    tell({
+      ...(state.split ? { which: state.active + 1 } : {}), cards: h.cards.map((x) => x.rank).join(' '), up: state.up.rank, best: a.best,
+      moves: Object.fromEntries(Object.entries(a.moves).map(([m, v]) => { const p = d && d.chances[m]; return [m, { value: short(v), ...(p ? { win: short(p.win), draw: short(p.draw), lose: short(p.lose) } : {}) }]; })),
+      ...(d ? { bust: short(d.bust) } : {}), ...counted(c.ranks), left: Math.max(0, 312 - c.ranks.length - c.missed),
+    });
   }
 
   // ---------- the autopilot, pointing instead of pressing ----------
@@ -162,7 +230,7 @@
     return memo.get(key);
   }
   const pilot = window.Autopilot.createAutopilot({ advise: (v, i) => odds(v, i).a, settings: { think: 0, agree: 2, tries: 1, patience: Infinity } });
-  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView() }), advise: (v, i) => odds(v, i).a });
+  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView() }), advise: (v, i) => odds(v, i).a, log: note });
   let aim = '', needs = [], asked = null;
 
   // The mirrored picture only goes one way, so the "player" here shows you the button.
@@ -209,6 +277,7 @@
           : at.small ? ['The table is too small to read well. Make the iPad window bigger.', 'bad']
             : !state ? [last ? 'Waiting for the next hand' : 'I can see the table. Waiting for a hand.', 'good']
               : ['Reading the hand', 'good'];
+    if (trouble !== said) { said = trouble; if (trouble) note('trouble', { text: trouble.slice(0, 500) }); }
     if ($('status').textContent !== text) $('status').textContent = text;
     $('status').className = `status ${tone}`;
   }
@@ -228,6 +297,7 @@
     trouble = '';
     stream.getVideoTracks()[0].addEventListener('ended', () => { stop(); trouble = 'The picture stopped. Choose the iPad window again.'; showStatus(); });
     video.srcObject = stream;
+    note('connected');
     // Not awaited: a still window may not send its first picture for a while.
     video.play().catch((e) => { if (e.name !== 'AbortError') { trouble = `Could not play the picture: ${e.message}`; showStatus(); } });
     connected(true); showStatus();
@@ -238,9 +308,10 @@
     if (!on) $('devices').hidden = true;
   }
   function stop() {
-    if (state) tracker.finish();
-    if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = null; still = null; at = null; reading = null; state = null; trouble = ''; aim = ''; shown = '';
+    // A hand without a result is kept: with the same window chosen again it goes on, and saving it now would count it twice.
+    if (still || (state && state.over)) tracker.finish();
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); state = null; note('disconnected'); journal = T.createJournal(journalNote); }
+    stream = null; still = null; at = null; reading = null; state = null; trouble = ''; aim = ''; shown = ''; inView = 0;
     $('hud').replaceChildren();
     ipad.halt('The picture stopped.');
     video.srcObject = null;
@@ -259,6 +330,7 @@
   async function useFile(file) {
     if (!file) return;
     stop();
+    tracker.finish(); // a screenshot is another table, so the hand that was kept is closed first
     try { still = await createImageBitmap(file); } catch { trouble = 'That file is not a picture I can open.'; showStatus(); return; }
     connected(true);
     for (let i = 0; i < 10; i++) tick();
@@ -319,6 +391,8 @@
         choosing ? el('button', { type: 'button', class: 'cancel', onclick: () => { choosing = null; render(); } }, 'Cancel') : null)));
   }
   function name(c, rank) {
+    const [side, place] = c.key.split('-');
+    note('correction', { who: side === 'D' ? 'dealer' : 'me', ...(state && state.split && side !== 'D' ? { which: side === 'L' ? 1 : 2 } : {}), place: Number(place) + 1, was: c.rank || null, now: rank });
     state = tracker.fix(c.key, rank);
     choosing = null;
     const s = c.sample;
@@ -344,7 +418,8 @@
   function blocked() {
     if (!stream && !still) return null;
     if (at && at.zoom) return ['Untick ZOOM', ZOOM];
-    return at || state ? null : ['Where is the table?', 'I can’t see the blue table. Show the whole table in the window, and don’t minimize that window.'];
+    // The first picture without a table says nothing yet, but a hand in memory must not hide that it is gone.
+    return at || Date.now() - inView < 2000 ? null : ['Where is the table?', 'I can’t see the blue table. Show the whole table in the window, and don’t minimize that window.'];
   }
 
   // What to say about one hand. `best` and `chances` are there once a move can be called.
@@ -352,6 +427,7 @@
     if (h.cards.some((c) => c.ask)) return { title: 'Which card?', sub: 'I can’t read one of your cards. Name it under the picture, then I can call the move.' };
     if (h.cards.length < 2) return { title: 'Dealing', sub: 'Waiting for your cards.' };
     if (!h.known) return { title: 'Reading', sub: 'One of your cards is still covered. If this stays, tap its ? under the picture and name it.' };
+    if (h.check === 'differs' && !h.kind && !state.dealerDone) return { title: 'Check the cards', sub: `Your cards make ${h.total}, but the game shows ${h.badge}. Tap the wrong one under the picture to correct it.` };
     if (h.total > 21) return { title: 'Bust', sub: `You have ${h.total}.`, tone: 'lost' };
     if (h.kind) { const r = T.settle(state).hands[i].result; return { title: RESULTS[r] || 'Hand over', sub: `You have ${h.total}.${r ? '' : ' I could not see how it ended.'}`, tone: r }; }
     if (state.dealerDone) return { title: 'Dealer’s turn', sub: `You have ${h.total}. Nothing to press now.` };
@@ -365,7 +441,7 @@
     const wait = over ? '' : later ? ' Play the other hand first.' : state.turn === false ? ' Not your turn yet: wait until the game’s buttons light up.' : '';
     return {
       title: a.natural ? 'Blackjack' : over ? 'No more moves' : NAMES[best], a, d, legal, over, chances: over ? a.stand : d && d.chances[best],
-      sub: `${h.total} against ${state.up.value === 10 ? 'a ten-value card' : state.up.rank === 'A' ? 'an ace' : `a ${state.up.rank}`}.${wait}${h.check === 'differs' ? ` Careful: the game shows ${h.badge}. Tap a card to correct it.` : ''}`,
+      sub: `${h.total} against ${state.up.value === 10 ? 'a ten-value card' : state.up.rank === 'A' ? 'an ace' : `a ${state.up.rank}`}.${wait}`,
     };
   }
   function advice(h, i) {
@@ -381,6 +457,7 @@
     const no = blocked(), side = !no && state && state.asking ? insured() : null, h = state && state.hands[state.active || 0];
     const j = no ? { title: no[0] } : side ? { title: side.take ? 'Take insurance' : 'No insurance' } : h ? judge(h, state.active || 0) : { title: 'Waiting for the next hand' };
     $('now').hidden = !stream && !still;
+    $('now').dataset.move = moveOf(j.title);
     $('now').replaceChildren(el('strong', {}, j.title), ...(j.chances ? [['win', 'Win'], ['draw', 'Draw'], ['lose', 'Lose']].map(([k, n]) => el('span', { class: `key ${k}` }, `${n} ${pct(j.chances[k])}`)) : j.a ? [el('span', {}, `Average ${sign(Math.max(...Object.values(j.a.moves)))} bets`)] : []));
   }
 
@@ -421,9 +498,14 @@
     if (state.up && !(d[0] && d[0].rank)) ranks.push(state.up.rank);
     return { ranks, unseen: Math.max(0, mine.length + (mine.length ? Math.max(2, d.length) : d.length) - ranks.length) };
   }
+  // The cards gone before this hand, and those gone by now. A shuffle starts it again.
+  function tally() {
+    const fresh = !!state && shuffled(state.tray), before = fresh ? [] : seen, now = onTable();
+    return { fresh, before, ranks: [...before, ...now.ranks], missed: (fresh ? 0 : unseen) + now.unseen };
+  }
   const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   function drawCount() {
-    const fresh = !!state && shuffled(state.tray), before = fresh ? [] : seen, now = onTable(), ranks = [...before, ...now.ranks], missed = (fresh ? 0 : unseen) + now.unseen;
+    const { fresh, before, ranks, missed } = tally();
     const counts = without(ranks), c = O.count(counts), start = fresh ? state.start : since, clean = fresh || fromShuffle;
     // The edge belongs to the deck before the deal, so during a hand it stays as it was.
     const used = mode === 'carry' ? before : [], edge = at && (!state || edges.has(deckKey(used))) ? edgeWith(used) : null;
@@ -435,19 +517,23 @@
           item('Running count', sign(c.running, 0) || '0'), item('True count', sign(c.real, 1), 'per deck left'), item(state ? 'Edge, this hand' : 'Edge, next hand', edge === null ? '–' : `${sign(100 * edge, 2)}%`)),
         el('div', {}, el('h3', {}, 'Left of each card'),
           el('div', { class: 'left-bars' }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => el('div', {}, el('span', { class: 'n' }, String(Math.max(0, counts[v]))), el('span', { class: 'col' }, el('i', { style: { height: `${(100 * Math.max(0, counts[v])) / O.FULL[v]}%` } })), el('span', { class: 't' }, v === 1 ? 'A' : v === 10 ? '10–K' : String(v))))))),
-      el('p', { class: 'sub' }, [mode === 'fresh' ? '“Reshuffled every hand” is on, so the count does not change the advice.' : lean, clean === true ? `Counting since the shuffle at ${clock(start)}` : clean === false ? `Cards dealt before ${clock(start)} are not included, because the discard tray was not empty when I started counting` : `Counting since ${clock(start)}`].join(' ').replace(/\.?$/, '.')));
+      el('p', { class: 'sub' }, [mode === 'fresh' ? '“Reshuffled every hand” is on, so the count does not change the advice.' : lean, clean === true ? `Counting since the shuffle at ${clock(start)}` : clean === 'missed' ? `I started counting again at ${clock(start)}, because more cards had gone by than six decks can deal, so I missed a shuffle` : clean === false ? `Cards dealt before ${clock(start)} are not included, because the discard tray was not empty when I started counting` : `Counting since ${clock(start)}`].join(' ').replace(/\.?$/, '.')));
   }
 
   // ---------- profit and loss ----------
 
   function drawMoney() {
-    const open = !!document.querySelector('#money details[open]'), all = T.money(rounds), mine = T.money(rounds.filter((r) => r.session === session));
+    const open = [...document.querySelectorAll('#money details')].map((d) => d.open), reopen = () => document.querySelectorAll('#money details').forEach((d, i) => { d.open = !!open[i]; }), all = T.money(rounds), mine = T.money(rounds.filter((r) => r.session === session));
     const saved = rounds.filter((r) => has(r.balance)).pop(), wallet = chipsNow === null ? saved && saved.balance : chipsNow;
     const item = (dt, dd, small) => el('div', {}, el('dt', {}, dt), el('dd', {}, dd, small ? el('small', {}, ` ${small}`) : null));
     const left = rounds.filter((r) => !has(r.profit)), nets = left.map(netOf), sum = nets.reduce((a, b) => a + (b || 0), 0), blank = nets.filter((n) => n === null).length;
-    const missing = left.length ? el('p', { class: 'sub' }, `${plural(left.length, 'round')} ${left.length === 1 ? 'is' : 'are'} not in these totals, because I could not see the bet in chips.${blank < left.length ? ` In bets ${left.length - blank === 1 ? 'it comes' : 'they come'} to ${bets(sum)}.` : ''}${blank ? ` ${plural(blank, 'round')} ended unseen.` : ''}`) : null;
+    // Why a round has no profit: no bet was seen, or the number after it did not fit.
+    const noBet = left.filter((r) => !has(r.bet)).length, why = noBet === left.length ? 'I could not see the bet in chips' : `${noBet ? 'I could not see the bet in chips, or ' : ''}the chips did not show what ${left.length === 1 ? 'it' : 'they'} paid`;
+    const missing = left.length ? el('p', { class: 'sub' }, `${plural(left.length, 'round')} ${left.length === 1 ? 'is' : 'are'} not in these totals, because ${why}.${blank < left.length ? ` In bets ${left.length - blank === 1 ? 'it comes' : 'they come'} to ${bets(sum)}.` : ''}${blank ? ` ${plural(blank, 'round')} ended unseen.` : ''}`) : null;
     if (!all.known) {
-      $('money').replaceChildren(el('p', { class: 'sub' }, 'Nothing counted in chips yet. I read your bet from the number under your picture in the game, so keep that number in view, also before you place the bet.'), ...(missing ? [missing] : []));
+      const inBets = T.money(rounds, true);
+      $('money').replaceChildren(el('p', { class: 'sub' }, 'Nothing counted in chips yet. I read your bet from the number under your picture in the game, so keep that number in view, also before you place the bet.'), ...(missing ? [missing] : []), ...(inBets.known ? overTime(inBets, 'bets') : []));
+      reopen();
       return;
     }
     const recent = all.path.slice(-40), when = (p) => clock(p.start), size = (p) => (has(p.bet) ? whole(p.bet) : '–');
@@ -455,12 +541,26 @@
       el('div', { class: 'money' },
         el('div', {}, el('p', { class: `hero ${mine.total > 0 ? 'won' : mine.total < 0 ? 'lost' : ''}`, id: 'profit' }, chips(mine.total)), el('p', { class: 'sub' }, mine.known ? `chips this session, after ${plural(mine.known, 'round')}` : 'chips this session. No rounds yet.')),
         el('dl', { class: 'stats' }, item('All time', chips(all.total), 'chips'), item('Average per round', chips(Math.round(all.total / all.known))), item('Best round', chips(all.best.profit)), item('Worst round', chips(all.worst.profit)), item('Chips now', has(wallet) ? whole(wallet) : '–'))),
+      ...overTime(all, 'chips'),
+      el('h3', {}, 'Profit of each round'),
       columns(recent.map((p) => ({ name: when(p), value: p.profit, rows: [['k-none', size(p), 'bet'], ['k-none', chips(p.total), 'running total']] })), {
         label: `Profit of the last ${plural(recent.length, 'round')} in chips. Running total ${chips(all.total)}.`, format: chips,
-    $('now').dataset.move = moveOf(j.title);
         head: ['Round at', 'Bet', 'Profit', 'Running total'], table: recent.slice().reverse().map((p) => [when(p), size(p), chips(p.profit), chips(p.total)]),
       }), ...(missing ? [missing] : []));
-    if (open) document.querySelector('#money details').open = true;
+    reopen();
+  }
+
+  // Your real profit beside the best move every time with the same cards.
+  function overTime(m, unit) {
+    const inChips = unit === 'chips', show = inChips ? (v) => chips(Math.round(v)) : (v) => sign(v, 1), at = (p) => new Date(p.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return [
+      el('h3', {}, inChips ? 'Total profit over time' : 'Total profit over time, in bets'),
+      line([{ i: 0, total: 0, idealTotal: 0 }, ...m.path], {
+        label: `Total profit over ${plural(m.known, 'round')}, in ${unit}. You ${show(m.total)}, with the best move every time ${show(m.ideal)}.`, format: show, height: 260, head: 'Round', when: (p) => (p.i ? `Round ${whole(p.i)}, ${at(p)}` : 'Start'),
+        series: [{ key: 'total', name: 'You', long: 'Your profit', look: 'mine' }, { key: 'idealTotal', name: 'Best moves', long: 'Best move every time', look: 'best' }],
+      }),
+      el('p', { class: 'sub', id: 'versus' }, inChips ? versus(m) : versus(m, 'bets', (x) => x.toFixed(2))),
+    ];
   }
 
   // ---------- statistics ----------
@@ -511,12 +611,13 @@
   $('file').addEventListener('change', (e) => { useFile(e.target.files[0]); e.target.value = ''; });
   $('stop').addEventListener('click', stop);
   $('csv').addEventListener('click', csv);
-  for (const k of ['pictures', 'point', 'speak']) $(k).addEventListener('change', (e) => { store(`live-${k}`, e.target.checked ? 'yes' : 'no'); aim = ''; if (at) guide(); });
+  for (const k of ['pictures', 'point', 'speak']) $(k).addEventListener('change', (e) => { store(`live-${k}`, e.target.checked ? 'yes' : 'no'); aim = ''; note('setting', { name: k, on: e.target.checked }); if (at) guide(); });
   $('forget').addEventListener('click', async () => { await save('/api/forget', {}); taught = 0; model = R.prepare(window.CardModel); drawForget(); });
-  for (const i of document.querySelectorAll('input[name=mode]')) i.addEventListener('change', () => { mode = i.value; store('live-mode', mode); render(); });
-  $('recount').addEventListener('click', () => { seen = []; unseen = 0; fromShuffle = null; since = Date.now(); render(); });
+  for (const i of document.querySelectorAll('input[name=mode]')) i.addEventListener('change', () => { mode = i.value; store('live-mode', mode); note('setting', { name: 'deck', value: mode }); render(); });
+  $('recount').addEventListener('click', () => restart(null, Date.now(), 'you'));
 
   model = R.prepare(window.CardModel);
+  note('session', { rules: rules(), deck: mode, window: [innerWidth, innerHeight], pictures: $('pictures').checked, point: $('point').checked, speak: $('speak').checked });
   render(); drawStats(); drawMoney(); drawForget();
   Promise.all([api('/api/rounds'), api('/api/samples'), api('/api/where')]).then(([r, s, w]) => {
     rounds = T.latest(r.concat(rounds));

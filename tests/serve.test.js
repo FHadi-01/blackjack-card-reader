@@ -51,6 +51,36 @@ test('the local server saves data and refuses other websites', async (t) => {
   assert.equal((await fetch(`${url}/../serve.js`)).status, 404);
 });
 
+test('the log goes to one file for each day, and only sound lists are taken', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-')), server = createServer(dir);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); fs.rmSync(dir, { recursive: true }); });
+  const url = `http://127.0.0.1:${server.address().port}`, d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  const post = (body, headers = {}) => fetch(`${url}/api/log`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } });
+  assert.equal((await post([{ type: 'session' }, { type: 'hand' }])).status, 200);
+  assert.equal((await post(Array(200).fill({ type: 'card' }))).status, 200);
+  for (const bad of [[], {}, 'text', null, ['text'], [[]], [null], [{ type: 'card' }, 5], Array(201).fill({}), [{ text: 'x'.repeat(4096) }]]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad).slice(0, 40));
+  assert.equal((await post([{ type: 'card' }], { Origin: 'https://example.com' })).status, 403);
+  const lines = fs.readFileSync(path.join(dir, `log-${day}.jsonl`), 'utf8').trim().split('\n');
+  assert.deepEqual([lines.length, lines[0], lines[1]], [202, '{"type":"session"}', '{"type":"hand"}']);
+  assert.deepEqual(fs.readdirSync(dir), [`log-${day}.jsonl`]);
+  assert.equal((await fetch(`${url}/api/log`)).status, 404); // it can be written to, not read
+});
+
+test('the typeface of the pages is served', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-')), server = createServer(dir);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); fs.rmSync(dir, { recursive: true }); });
+  const kinds = { woff2: 'font/woff2' };
+  // Everything the style sheets ask for must be on the list of files.
+  const used = ['style.css', 'live.css', 'play.css'].flatMap((f) => [...fs.readFileSync(path.join(__dirname, '..', f), 'utf8').matchAll(/url\(["']?(art\/[\w.-]+)/g)].map((m) => m[1]));
+  for (const file of new Set([...used, 'art/libre-franklin.woff2'])) {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/${file}`);
+    assert.deepEqual([r.status, r.headers.get('content-type')], [200, kinds[file.split('.').pop()]], file);
+    assert.ok((await r.arrayBuffer()).byteLength > 100, file);
+  }
+});
+
 test('the server passes only sound commands to the iPad, and only from its own pages', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-')), log = [];
   let now = { state: 'off', text: '' };

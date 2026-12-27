@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const S = window.Analysis, T = window.Tracker;
-  const { el, store, load, rules, api, sign, pct, count, plural, face, reference, download, spreadsheet, MOVES, RESULTS } = window.Shared;
+  const { el, store, load, rules, api, sign, pct, count, plural, versus, face, reference, download, spreadsheet, MOVES, RESULTS } = window.Shared;
   const { line, bars, columns, chips } = window.Charts, $ = (id) => document.getElementById(id);
   const data = { live: [], practice: [] };
   let ref = null, shown = [];
@@ -45,16 +45,43 @@
     return section('Does the deck carry over?', text);
   }
 
+  const day = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  // Columns for sessions or days. With only one there is nothing to compare yet.
+  function periods(list, title, name, what) {
+    const recent = list.slice(-60);
+    return section(title, null, list.length < 2 ? el('p', { class: 'sub' }, `This fills up after ${what === 'this day' ? 'a second day' : 'a second session'} of play.`) : columns(recent.map((g) => ({ name: name(g), value: g.profit, rows: [['k-best', whole(g.ideal), 'with the best moves'], ['k-none', count(g.n), 'rounds']] })), {
+      label: `${title}, in chips`, format: chips, what, head: ['', 'Profit', 'With the best moves', 'Rounds'], table: recent.slice().reverse().map((g) => [name(g), chips(g.profit), whole(g.ideal), count(g.n)]),
+    }));
+  }
+  const whole = (v) => chips(Math.round(v));
+
   // Real chips, for the rounds whose bet could be read. Bets above count every round the same.
   function money(list) {
     const m = T.money(list), size = (p) => (p.bet === null ? '–' : count(p.bet)), when = (p) => new Date(p.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    if (!m.known) return section('Profit and loss in chips', 'Nothing counted in chips yet. The live reader works out each bet from the number under your picture in the game.');
-    const recent = m.path.slice(-60);
-    return section('Profit and loss in chips', `${chips(m.total)} chips over ${plural(m.known, 'round')}.${m.unknown ? ` ${plural(m.unknown, 'round')} ${m.unknown === 1 ? 'is' : 'are'} left out, because the bet could not be read.` : ''}${m.known > recent.length ? ` The chart shows the last ${recent.length}.` : ''}`,
-      el('dl', { class: 'stats' }, fact('Average per round', chips(Math.round(m.total / m.known))), fact('Best round', chips(m.best.profit)), fact('Worst round', chips(m.worst.profit)), fact('Bet in total', count(m.staked))),
+    if (!m.known) return [section('Profit and loss in chips', 'Nothing counted in chips yet, so everything above is in bets. The live reader works out each bet from the number under your picture in the game.')];
+    const recent = m.path.slice(-60), by = S.chipsBy(m.path), round = (p) => `Round ${count(p.i)}, ${when(p)}`;
+    const versusBest = { name: 'Best moves', look: 'best' }, groups = (rows, label, tight) => bars(rows.map((g) => ({ name: g.key, value: g.profit, expected: g.ideal, n: g.n })), { label, format: whole, unit: 'rounds', mark: versusBest, tight, wide: true });
+    const wallet = m.path.filter((p) => p.balance !== null), bet = m.path.filter((p) => p.bet !== null);
+    return [section('Profit and loss in chips', `${chips(m.total)} chips over ${plural(m.known, 'round')}.${m.unknown ? ` ${plural(m.unknown, 'round')} ${m.unknown === 1 ? 'is' : 'are'} left out, because the bet or the chips could not be read. The charts in bets do include ${m.unknown === 1 ? 'it' : 'them'}.` : ''}`,
+      el('dl', { class: 'stats' }, fact('Average per round', chips(Math.round(m.total / m.known))), fact('Best round', chips(m.best.profit)), fact('Worst round', chips(m.worst.profit)), fact('Bet in total', count(m.staked)), fact('With the best moves', whole(m.ideal)), fact('Expected', whole(m.fair), 'on average')),
+      el('h3', {}, 'Total profit over time'),
+      line(S.thin([{ i: 0, total: 0, idealTotal: 0, fairTotal: 0 }, ...m.path], 500), {
+        label: `Total profit over ${plural(m.known, 'round')} in chips. You ${chips(m.total)}, with the best move every time ${whole(m.ideal)}, expected ${whole(m.fair)}.`, format: whole, height: 320, head: 'Round', when: (p) => (p.i ? round(p) : 'Start'),
+        series: [{ key: 'total', name: 'You', long: 'Your profit', look: 'mine' }, { key: 'idealTotal', name: 'Best moves', long: 'Best move every time', look: 'best' }, { key: 'fairTotal', name: 'Expected', long: 'Expected with the best moves', look: 'expected' }],
+      }),
+      el('p', { class: 'sub', id: 'versus' }, versus(m)),
+      el('p', { class: 'note' }, '“Best move every time” deals each round again with the same cards. Where those run out it uses the average. “Expected” is what the best moves were worth before the cards came: your edge times your bet.'),
+      el('h3', {}, 'Profit of each round'), m.known > recent.length ? el('p', { class: 'sub' }, `The last ${recent.length} rounds.`) : null,
       columns(recent.map((p) => ({ name: when(p), value: p.profit, rows: [['k-none', size(p), 'bet'], ['k-none', chips(p.total), 'running total']] })), {
         label: `Profit of the last ${plural(recent.length, 'round')} in chips`, format: chips, head: ['Round at', 'Bet', 'Profit', 'Running total'], table: recent.slice().reverse().map((p) => [when(p), size(p), chips(p.profit), chips(p.total)]),
-      }));
+      })),
+    el('div', { class: 'two' }, periods(by.sessions, 'Profit by session', (g) => when(g), 'this session'), periods(by.days, 'Profit by day', (g) => day(g.start), 'this day')),
+    el('div', { class: 'two' },
+      section('Chips by starting hand', 'Your profit, and what the best move every time would have made of the same rounds.', groups(by.starts, 'Chips won by starting hand', false)),
+      section('Chips by dealer card', 'By the dealer’s face-up card.', groups(by.ups, 'Chips won by dealer card', true))),
+    bet.length > 1 || wallet.length > 1 ? el('div', { class: 'two' },
+      section('Your bets', bet.length > 1 ? `From ${count(Math.min(...bet.map((p) => p.bet)))} to ${count(Math.max(...bet.map((p) => p.bet)))} chips.` : 'No bets read yet.', bet.length > 1 ? line(S.thin(bet, 500), { label: `Bet of ${plural(bet.length, 'round')} in chips`, format: count, height: 230, head: 'Round', when: round, series: [{ key: 'bet', name: 'Bet', long: 'Bet', look: 'mine' }] }) : null),
+      section('Your chips', wallet.length > 1 ? 'After each round.' : 'The number of chips was not read yet.', wallet.length > 1 ? line(S.thin(wallet, 500), { label: `Chips after ${plural(wallet.length, 'round')}, finishing at ${count(wallet[wallet.length - 1].balance)}`, format: count, height: 230, zero: false, head: 'Round', when: round, series: [{ key: 'balance', name: 'Chips', long: 'Chips', look: 'mine' }] }) : null)) : null];
   }
 
   function draw() {
@@ -73,8 +100,8 @@
     const need = S.handsToTell(a.edge, ref.spread);
     $('report').replaceChildren(...[
       lead(a),
-      section('Result over time', 'In bets. The shaded area is where luck alone keeps 95 of 100 players.', line(S.thin(a.path, 500), { label: `Result over ${a.settled} hands, finishing at ${bets(a.total)} bets`, format: bets, height: 320 })),
-      live ? money(shown) : null,
+      section('Result over time', 'In bets, with every round counted. The shaded area is where luck alone keeps 95 of 100 players.', line(S.thin(a.path, 500), { label: `Result over ${a.settled} hands, finishing at ${bets(a.total)} bets`, format: bets, height: 320 })),
+      ...(live ? money(shown) : []),
       el('div', { class: 'two' },
         section('How your hands ended', null, bars(a.results.map((r) => share(r, RESULTS[r.id])), { label: 'Share of hands by result', format: (v) => pct(v) })),
         section('Where the dealer finished', 'Only hands the dealer had to finish.', bars(a.dealer.map((r) => share(r, { bust: 'Bust', blackjack: 'Blackjack' }[r.id] || r.id)), { label: 'Share of dealer results', format: (v) => pct(v) }))),
@@ -83,7 +110,8 @@
         section('How often the dealer busts', 'By the dealer’s face-up card.', bars(a.byUp.map((u) => ({ name: u.up, value: u.bust, expected: u.bustExpected, n: u.finished, range: u.bustRange })), { label: 'Dealer bust rate by face-up card', format: (v) => pct(v), tight: true }))),
       section('Your result by starting hand', 'Average bets won. Expected is what the best move was worth at the time.', bars(a.starts.map((s) => ({ name: s.name, value: s.average, expected: s.expected, n: s.n })), { label: 'Average result by starting hand', format: avg })),
       section('Your moves', a.moves ? null : 'No moves measured yet.', a.moves ? table(['Move', 'Played', 'Was the best move', 'Times it was best', 'Missed', 'Cost in bets', 'Average it was worth'], a.byMove.map((m) => [MOVES[m.id], count(m.n), m.n ? pct(m.right / m.n) : '–', count(m.should), count(m.missed), m.cost.toFixed(2), m.expected === null ? '–' : avg(m.expected)])) : null,
-        a.slips.length ? [el('h3', {}, 'Most costly mistakes'), table(['Your hand', 'Dealer', 'You played', 'Better', 'Times', 'Cost in bets'], a.slips.slice(0, 12).map((s) => [s.hand.join(' '), s.up, MOVES[s.move], MOVES[s.best], count(s.n), s.cost.toFixed(3)]))] : a.moves ? el('p', { class: 'sub' }, 'No mistakes so far.') : null),
+        a.slips.length ? [el('h3', {}, 'Most costly mistakes'), a.slips.some((s) => s.chips !== null) ? el('p', { class: 'sub' }, 'What these moves lose on average. In chips, only rounds whose bet was read are counted.') : null,
+          table(['Your hand', 'Dealer', 'You played', 'Better', 'Times', 'Cost in bets', ...(a.slips.some((s) => s.chips !== null) ? ['Cost in chips'] : [])], a.slips.slice().sort((x, y) => (y.chips || 0) - (x.chips || 0) || y.cost - x.cost).slice(0, 12).map((s) => [s.hand.join(' '), s.up, MOVES[s.move], MOVES[s.best], count(s.n), s.cost.toFixed(3), ...(a.slips.some((x) => x.chips !== null) ? [s.chips === null ? '–' : count(s.chips)] : [])]))] : a.moves ? el('p', { class: 'sub' }, 'No mistakes so far.') : null),
       el('div', { class: 'two' },
         section('Are the cards fair?', p === null ? 'No cards read yet.' : p > 0.01 ? `Yes, as far as ${count(a.cards)} cards can show. Fair cards look at least this uneven ${pct(p, 0)} of the time.${p > 0.8 ? ' A deck that carries over evens the counts out, so a high figure is normal.' : ''}` : `Unusual. Fair cards look this uneven only ${p < 0.0001 ? 'less than 1 time in 10,000' : `${pct(p, 2)} of the time`}. Check for misread cards first.`,
           bars(a.ranks.map((r) => ({ name: r.id, value: r.share, expected: 1 / 13, n: r.n, range: r.range })), { label: 'Share of each card', format: (v) => pct(v), unit: 'cards', tight: true })),

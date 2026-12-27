@@ -12,10 +12,13 @@
   const ASK_AFTER = 8;    // pictures a card may stay unclear before the page asks
   const CLEAR_AFTER = 6;  // empty pictures in a row that end a hand
   const LOST_AFTER = 120000; // milliseconds without a table before giving up on a hand
+  const AWAY = 2000;      // milliseconds out of sight after which another hand may have been dealt
+  const WHOLE = 5000;     // milliseconds in which a whole hand can go by unseen
+  const SHORT = 30;       // pictures in a row with fewer cards before a hand kept in memory gives way to a new one
   const EMPTY_TRAY = 0.15;
   const STEADY = 3;       // pictures in a row that must show the same chips
   const SETTLED = 4000;   // milliseconds without a change before the chips after a hand count as final
-  const FORGET = 20000;   // milliseconds without a readable number before the chips are forgotten
+  const FORGET = 1500;    // milliseconds without a readable number before the chips are forgotten
   const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
   const value = (r) => (r === 'A' ? 1 : Math.min(10, Number(r) || 10));
 
@@ -38,7 +41,9 @@
 
   // finish(state) is called when a hand leaves the table; badgeTotal is Reader.badgeTotal.
   function createTracker({ finish: onFinish, badgeTotal }) {
-    let round = null, empty = 0, fresh = 0, splitSeen = 0;
+    let round = null, empty = 0, fresh = 0, splitSeen = 0, fit = '';
+    let away = false; // the hand went out of sight before its result was seen, so it is kept until it is back or another is dealt
+    const onShow = () => (away ? null : state());
 
     const newRound = (time) => ({
       start: time, end: time, split: false, doubled: 0, slots: {}, sizes: {}, up: createVote(), tray: [],
@@ -73,7 +78,7 @@
       for (let i = 0; i < n; i++) {
         const key = `${who}-${i}`, s = round.slots[key];
         const rank = round.fixed[key] || (s && s.ranks.top());
-        out.push({ key, rank: rank || null, suit: (s && s.suits.top()) || null, ask: !rank && !!s && s.unclear >= ASK_AFTER, sample: s && s.last });
+        out.push({ key, rank: rank || null, suit: (s && s.suits.top()) || null, ask: !rank && !!s && s.unclear >= ASK_AFTER, sample: s && s.last, ...(round.fixed[key] ? { named: true } : {}) });
       }
       return out;
     }
@@ -134,7 +139,7 @@
 
     function finish() {
       const s = state();
-      round = null; empty = 0; fresh = 0; splitSeen = 0;
+      round = null; empty = 0; fresh = 0; splitSeen = 0; fit = ''; away = false;
       if (s && s.hands.some((h) => h.cards.length >= 2)) onFinish(s);
     }
 
@@ -150,39 +155,52 @@
     // Where a hand lies tells which it is: one in the middle, or left and right after a split.
     const nameOf = (hand) => (hand.l < 420 ? 'L' : hand.l > 490 ? 'R' : 'M');
 
-    // Does this picture show a different deal from the one being followed?
-    function differs(names, hands) {
-      if (round.split) return names.includes('M');
+    // A hand that is over is done with. One without a result may only be hidden, so it is not saved yet:
+    // saving it now and again when it is back would count it twice.
+    function leave() { if (state().over) finish(); else away = true; }
+
+    // Does this picture show the deal being followed? 'part': its cards fit, but some are missing or not
+    // clear. They may be hidden, or a new deal began with the same card.
+    function compare(names, hands) {
+      if (round.split) return names.includes('M') ? 'other' : 'same';
       const i = names.indexOf('M');
-      if (i < 0) return false;
-      if (hands[i].cards.length < handOf('M').length) return true;
-      return hands[i].cards.some((c, n) => {
-        const was = round.slots[`M-${n}`] && round.slots[`M-${n}`].ranks.top();
-        return c.state === 'read' && was && c.rank !== was;
+      if (i < 0) return 'same';
+      const strict = away || state().over;
+      let clear = true;
+      const other = hands[i].cards.some((c, n) => {
+        const s = round.slots[`M-${n}`], rank = s && s.ranks.top(), suit = s && s.suits.top();
+        if (!rank) return false;
+        if (c.state !== 'read') clear = false;
+        return c.state === 'read' && (c.rank !== rank || (strict && !!suit && !!c.suit && c.suit !== suit));
       });
+      return other ? 'other' : hands[i].cards.length < handOf('M').length || (away && !clear) ? 'part' : 'same';
     }
 
     // r is null while the table cannot be seen, for example behind a menu.
     function push(r, time) {
       if (!r) {
-        if (round && time - round.end > LOST_AFTER) finish();
-        return state();
+        if (round && time - round.end > LOST_AFTER) leave();
+        return onShow();
       }
+      if (round && time - round.end > AWAY) away = true;
       if (!r.hands.length && !r.dealer.cards.length) {
-        if (round && ++empty >= CLEAR_AFTER) finish();
-        return state();
+        // The buttons for the next bet are only there once a hand is over.
+        if (round && ++empty >= CLEAR_AFTER) { if (r.stage === 'bet') finish(); else leave(); }
+        return onShow();
       }
       empty = 0;
       if (!round) {
         if (!r.hands.length) return null; // joined between hands
         round = newRound(time);
-      }
-      const names = r.hands.map(nameOf);
-      if (differs(names, r.hands)) {
-        if (++fresh < CLEAR_AFTER) return state();
-        finish();
-        round = newRound(time);
-      } else fresh = 0;
+      } else if (time - round.end > WHOLE && !round.split && handOf('M').length < 2) { finish(); round = newRound(time); } // too little was seen to tell whether this is the same deal
+      if (away && !r.hands.length) return null;
+      const names = r.hands.map(nameOf), was = fit;
+      fit = compare(names, r.hands);
+      fresh = fit === was ? fresh + 1 : 1;
+      // A hand being played can have a card hidden for long, but never becomes shorter for good.
+      if (fit === 'other' ? fresh >= CLEAR_AFTER : fit === 'part' && fresh >= SHORT && (away || state().over)) { finish(); round = newRound(time); }
+      else if (fit === 'other' || (fit === 'part' && away)) return onShow();
+      else if (fit === 'same') away = false;
 
       round.end = time; round.tray.push(r.tray);
       if (!round.split && names.includes('L') && names.includes('R') && ++splitSeen >= AGREE) { round.split = true; round.doubled = 0; }
@@ -232,8 +250,8 @@
     }
 
     return {
-      push, state, finish,
-      fix(key, rank) { if (round && RANKS.includes(rank)) round.fixed[key] = rank; return state(); },
+      push, state: onShow, finish,
+      fix(key, rank) { if (round && RANKS.includes(rank)) round.fixed[key] = rank; return onShow(); },
     };
   }
 
@@ -314,7 +332,9 @@
   // The insurance side bet: half your bet, paid 2 to 1 when the dealer's hidden card is worth ten.
   // `chance` is how likely that is. It must beat one in three.
   function insurance({ hand, others = [], seen = [] }) {
-    const counts = countsWithout([...hand, 'A', ...others, ...seen]), chance = counts[10] / counts.reduce((a, b) => a + b, 0);
+    let counts = countsWithout([...hand, 'A', ...others, ...seen]);
+    if (counts.some((c) => c < 0)) counts = countsWithout([...hand, 'A', ...others]); // more cards than the deck holds, so the count is wrong
+    const chance = counts[10] / counts.reduce((a, b) => a + b, 0);
     return { chance, take: chance > 1 / 3, value: (3 * chance - 1) / 2 }; // value: average result, in bets
   }
 
@@ -324,21 +344,108 @@
     if (!up || rec.hands.some((h) => h.cards.some((c) => rankOf(c) === '?'))) return out;
     // The dealer looks for blackjack first, so then the hand is over before you can choose.
     if (!rec.split && rec.hands[0].cards.length === 2 && rec.dealer && rec.dealer.cards.length === 2 && total(rec.dealer.cards.map(rankOf)) === 21) return out;
-    const step = (hand, move, others, split, unsure) => {
+    // `of` says which of two split hands a move belongs to: 1 or 2.
+    const step = (hand, move, others, split, unsure, of) => {
       const a = advise(B, rules, { hand, up, others, seen, split });
       if (a.error || a.bust || a.natural || a.locked || !(move in a.moves)) return;
-      out.push({ hand, up, move, best: a.best, cost: Math.max(0, a.moves[a.best] - a.moves[move]), expected: a.moves[move], ...(unsure ? { unsure: true } : {}) });
+      out.push({ hand, up, move, best: a.best, cost: Math.max(0, a.moves[a.best] - a.moves[move]), expected: a.moves[move], ...(unsure ? { unsure: true } : {}), ...(of ? { of } : {}) });
     };
     if (rec.split) step([rankOf(rec.hands[0].cards[0]), rankOf(rec.hands[1].cards[0])], 'split', [], false);
     rec.hands.forEach((h, i) => {
-      const r = h.cards.map(rankOf), others = rec.split ? rec.hands[1 - i].cards.map(rankOf) : [];
+      const r = h.cards.map(rankOf), others = rec.split ? rec.hands[1 - i].cards.map(rankOf) : [], of = rec.split ? i + 1 : 0;
       for (let n = 2; n <= r.length; n++) {
         const part = r.slice(0, n);
-        if (n < r.length) step(part, h.doubled && n === 2 ? 'double' : 'hit', others, rec.split, rec.split && n === 2 && r.length === 3);
-        else if (!h.doubled && total(part) < 21) step(part, 'stand', others, rec.split);
+        if (n < r.length) step(part, h.doubled && n === 2 ? 'double' : 'hit', others, rec.split, rec.split && n === 2 && r.length === 3, of);
+        else if (!h.doubled && total(part) < 21) step(part, 'stand', others, rec.split, false, of);
       }
     });
     return out;
+  }
+
+  // ---------- the best move every time ----------
+
+  const isSlip = (m) => m.cost > 1e-9 && !m.unsure; // a move that was not the best one
+  const lost = (rec) => (rec.moves || []).filter(isSlip).reduce((a, m) => a + m.cost, 0);
+  const netOf = (rec) => rec.hands.reduce((a, h) => (a === null || typeof h.net !== 'number' ? null : a + h.net), 0);
+
+  /*
+   * What a finished round would have won with the best move every time and the same cards, in bets:
+   *   net   the result; null when it cannot be told
+   *   how   'played'      you made the best move every time, so this is what really happened
+   *         'same cards'  dealt again with the cards that really came, in the same order
+   *         'average'     some cards never came up, so it is the average over what they could have been
+   *
+   * The cards after the first two of each side came in this order: yours, then the dealer's. The choices
+   * never use a card you could not see yet. Averages do take account of every card that is known by now,
+   * the dealer's face-down card too: leaving those out would make the best moves look better or worse
+   * than they are, because the cards run out more often after some hands than after others.
+   */
+  function replay(B, rules, rec, seen = []) {
+    const net = netOf(rec), slips = review(B, rules, rec, seen).filter(isSlip), side = insured(rec, seen);
+    if (!slips.length) return { net: net === null ? null : net + side, how: side ? 'same cards' : 'played' };
+    // Two hands share the cards that follow, so a split that was played is not dealt again.
+    if (rec.split) return { net: net === null ? null : net + slips.reduce((a, m) => a + m.cost, 0) + side, how: 'average' };
+
+    const read = (c) => { const r = c === undefined ? '?' : rankOf(c); return r === '?' ? null : r; };
+    const mine = rec.hands[0].cards.map(rankOf), house = rec.dealer.cards, next = [...mine.slice(2), ...house.slice(2).map(read)];
+    const left = countsWithout([...mine, rec.up, ...house.slice(1).map(read).filter(Boolean), ...seen]).map((n) => Math.max(0, n)), memo = new Map();
+    let sure = true;
+
+    // The average of then(card) over every card it could be.
+    function average(then, never) {
+      let sum = 0, n = 0;
+      sure = false;
+      for (let v = 1; v <= 10; v++) {
+        const w = v === never ? 0 : left[v];
+        if (!w) continue;
+        left[v]--;
+        sum += w * then(v === 1 ? 'A' : String(v)); n += w;
+        left[v]++;
+      }
+      return n ? sum / n : 0;
+    }
+    const card = (k, then) => (next[k] ? then(next[k]) : average(then));
+
+    function dealer(cards, k, mineTotal, stake) {
+      const t = total(cards);
+      if (t > 21) return stake;
+      if (cards.length === 2 && t === 21) return -stake;
+      if (t > 17 || (t === 17 && !(rules.hitSoft17 && soft(cards)))) return stake * Math.sign(mineTotal - t);
+      return card(k, (c) => dealer([...cards, c], k + 1, mineTotal, stake));
+    }
+    function play(hand, k, hole) {
+      const key = k < next.length ? '' : `${hole} ${hand.slice().sort()}`; // from here on only the cards matter, not their order
+      if (key && memo.has(key)) return memo.get(key);
+      const a = advise(B, rules, { hand, up: rec.up, seen }), move = a.error ? 'stand' : a.best, stake = move === 'double' ? 2 : 1;
+      let r;
+      if (move === 'stand') r = dealer([rec.up, hole], k, total(hand), 1);
+      else if (move === 'split') { sure = false; r = a.moves.split; }
+      else {
+        r = card(k, (c) => {
+          const now = [...hand, c], t = total(now);
+          return t > 21 ? -stake : stake === 2 ? dealer([rec.up, hole], k + 1, t, 2) : play(now, k + 1, hole);
+        });
+      }
+      if (key) memo.set(key, r);
+      return r;
+    }
+    // The dealer has looked for blackjack, so with an ace or a ten up that card is not under it.
+    const first = mine.slice(0, 2), hole = read(house[1]), never = rules.dealerPeeks ? { 1: 10, 10: 1 }[value(rec.up)] : 0;
+    const result = hole ? play(first, 0, hole) : average((c) => play(first, 0, c), never);
+    return { net: Math.round((result + side) * 1e6) / 1e6, how: sure ? 'same cards' : 'average' };
+  }
+  // What insurance would have brought, for the rare hand where taking it is best.
+  function insured(rec, seen) {
+    const hand = rec.hands[0].cards.slice(0, 2).map(rankOf);
+    if (!rec.insurance || hand.includes('?') || !insurance({ hand, seen }).take) return 0;
+    return rec.dealer.cards.length === 2 && rec.dealer.total === 21 ? 1 : -0.5;
+  }
+  // The same for any saved round. Older ones do not hold it, so there the average cost of the other
+  // moves is added to what happened.
+  function ideal(rec) {
+    if (rec.best && typeof rec.best.net === 'number') return rec.best.net;
+    const net = netOf(rec);
+    return net === null ? null : net + lost(rec);
   }
 
   /*
@@ -404,15 +511,18 @@
    */
   function createPurse() {
     let raw = null, same = 0, steady = null, changed = 0, seenAt = null;
-    let base = null, usual = null; // most chips since the last hand was over; the last bet
+    let base = null, rest = null; // most chips since the last hand was over, and the last number that stayed the same for a while
     let now = null, before = null; // the hand on the table or the last one, and the one before that
+    // The number was out of sight since the last hand was over: 0 no, 1 for a moment, 2 so long that a whole hand may have gone by.
+    let gap = 0, dark = null; // dark: what was known just before that
     let news = [];
 
     function figure(p) {
       const rec = p.rec, nets = rec.hands.map((h) => h.net), known = nets.every((n) => n !== null && n !== undefined), net = nets.reduce((a, b) => a + b, 0);
       // The chips of split hands are not read, so any with three cards may have been doubled.
       const perhaps = (h) => rec.split && h.cards.length === 3;
-      const sure = known && !rec.insurance && !rec.hands.some(perhaps) && !(rec.moves || []).some((m) => m.unsure);
+      // Behind a menu an insurance question can come and go unseen.
+      const sure = known && !rec.insurance && !(p.gap && rec.up === 'A') && !rec.hands.some(perhaps) && !(rec.moves || []).some((m) => m.unsure);
       const units = rec.hands[0].doubled ? 2 : 1, end = p.missed ? null : p.end !== null ? p.end : p.after;
       let { bet, start } = p;
       if (bet === null && sure && !rec.split && end !== null && p.low !== null && end > p.low && units + net > 0) {
@@ -420,6 +530,9 @@
         if (Number.isInteger(b)) { bet = b; start = p.low + units * b; }
       }
       if (bet === null) return { bet, profit: null, balance: end, sum: null };
+      // After a gap the chips must confirm the result, and what the cards leave open stays unknown.
+      if (p.gap && sure && end !== start + net * bet && (p.gap > 1 || ((units === 2 || rec.split) && end !== null))) return { bet: null, profit: null, balance: end, sum: null };
+      if (p.gap && !sure) return { bet, profit: null, balance: end, sum: null };
       if (sure) { const sum = start + net * bet; return { bet, profit: net * bet, balance: p.end !== null ? p.end : Math.max(end === null ? sum : end, sum), sum }; }
       const diff = end === null ? NaN : (end - start) / bet;
       let could = [0];
@@ -427,6 +540,8 @@
       // Insurance costs half a bet, and wins a whole one when the dealer has blackjack.
       if (rec.insurance) could = could.flatMap((x) => [x, rec.dealer.total === 21 && rec.dealer.cards.length === 2 ? x + 1 : x - 0.5]);
       const fits = known ? could.includes(diff) : Number.isInteger(diff * 2) && Math.abs(diff) <= 8;
+      // Chips given to you before the next bet do not change what this hand paid.
+      if (!fits && known && !p.missed && p.paid !== null && could.includes((p.paid - start) / bet)) return { bet, profit: p.paid - start, balance: end, sum: null };
       return { bet, profit: fits ? end - start : null, balance: end, sum: null };
     }
     const plain = ({ bet, profit, balance }) => ({ bet, profit, balance });
@@ -440,48 +555,67 @@
 
     function open(id) {
       check(now);
-      const f = now && now.rec ? figure(now) : null;
-      if (f && f.bet !== null) usual = f.bet;
-      before = now;
       // Two ideas of the chips before this bet: what was seen, and what the last hand must have left.
-      now = { id, from: [base, f && !now.shut ? f.sum : null], start: null, bet: null, low: null, after: null, end: null, over: false, shut: false, missed: false, rec: null, told: '' };
-      base = null; raw = null; same = 0; steady = null; // the chips must be read again with the cards on the table
+      const left = now && now.rec ? figure(now).sum : null, sum = gap > 1 ? null : left;
+      // After a gap the first can lack chips that were bet already, so then a number that stayed the same for a while counts.
+      const from = [!gap || sum !== null || base === left ? base : rest, sum];
+      if (rest !== null) gap = 0;
+      before = now;
+      now = { id, from, start: null, bet: null, low: null, after: null, end: null, paid: null, over: false, shut: false, missed: false, gap, rec: null, told: '' };
+      base = null; rest = null; raw = null; same = 0; steady = null; // the chips must be read again with the cards on the table
     }
     function findBet() {
       const able = now.from.filter((x) => x !== null && x > steady);
       if (!able.length) return;
-      // Chips do not vanish between hands, so if neither gives the usual bet, the lower one missed something.
-      const had = able.find((x) => x - steady === usual), pick = had === undefined ? Math.max(...able) : had;
-      now.start = pick; now.bet = usual = pick - steady;
+      // Chips do not vanish between hands, so the lower of the two missed something.
+      const pick = Math.max(...able);
+      now.start = pick; now.bet = pick - steady;
       if (before && !before.shut) { before.end = pick; check(before); }
     }
-    function end() {
+    function end(state) {
       // The chips never dropped below what was seen after the last hand, so its payout was missed.
       if (now.bet === null && now.from[0] !== null && now.low !== null && now.low >= now.from[0] && before && !before.shut) { before.missed = true; check(before); }
-      now.over = true; base = null;
+      now.over = true; base = null; rest = null; gap = state ? 0 : now.gap;
+    }
+    // Nothing is known about the chips while they cannot be read: a bet or a whole hand may go by.
+    function forget(state, long) {
+      if (!dark) dark = { steady, gap, now, was: now && [now.from, now.gap] };
+      base = null; rest = null; raw = null; same = 0; steady = null; gap = Math.max(gap, long ? 2 : 1);
+      if (!now) return;
+      if (now.paid === null) now.gap = Math.max(now.gap, gap);
+      if (now.bet === null && long) now.from = [null, null];
+      if (now.over || !state) now.shut = true;
     }
 
     function push(balance, state, time) {
       if (state && (!now || state.start !== now.id)) open(state.start);
-      if (balance === null || balance === undefined) {
-        if (seenAt !== null && time - seenAt > FORGET) {
-          base = null; raw = null; same = 0; steady = null; seenAt = null;
-          if (now) { if (now.bet === null) now.from = [null, null]; if (now.over || !state) now.shut = true; }
-        }
-      } else {
+      // The hand was only out of sight and is still being played.
+      else if (state && !state.over && now.over) { now.over = false; now.shut = false; now.after = null; base = null; rest = null; }
+      if (seenAt !== null && time - seenAt > FORGET) forget(state, time - seenAt > WHOLE);
+      if (balance !== null && balance !== undefined) {
         seenAt = time; same = balance === raw ? same + 1 : 1; raw = balance;
         if (same >= STEADY && steady !== balance) { steady = balance; changed = time; }
       }
-      if (now && !now.over && (!state || state.over)) end();
+      const back = dark && state && balance !== null && balance === dark.steady;
+      if (back || (dark && state && steady !== null)) {
+        // The same hand with as many chips as before: nothing happened meanwhile.
+        if (back && now === dark.now && !state.over) { gap = dark.gap; [now.from, now.gap] = dark.was; }
+        dark = null;
+      }
+      if (now && !now.over && (!state || state.over)) end(state);
       if (steady !== null) {
         if (now && state && now.bet === null) findBet();
         if (now && !now.over) now.low = now.low === null ? steady : Math.min(now.low, steady);
         else {
           base = base === null ? steady : Math.max(base, steady);
+          if (time - changed >= SETTLED) rest = steady;
           if (now && !now.shut) now.after = base;
         }
       }
-      if (!state && now && time - changed >= SETTLED) check(now);
+      if (!state && now && time - changed >= SETTLED) {
+        if (now.rec && now.paid === null && !now.missed) now.paid = now.after;
+        check(now);
+      }
     }
 
     function money(record) {
@@ -495,18 +629,108 @@
     return { push, money, updates() { const n = news; news = []; return n; } };
   }
 
-  // Profit and loss in chips. `path` has every round whose profit is known, numbered from 1.
-  function money(records) {
+  /*
+   * Profit and loss in chips, or with `inBets` as if every bet were 1. `path` has every round whose
+   * profit is known, numbered from 1, with three running totals:
+   *   total        what you won
+   *   idealTotal   with the best move every time and the same cards
+   *   fairTotal    what the best moves were worth before the cards came: your edge times the bet
+   */
+  function money(records, inBets = false) {
     const path = [];
-    let sum = 0, staked = 0;
+    let sum = 0, staked = 0, ideals = 0, fair = 0, slips = 0, guessed = 0, cost = 0;
     for (const r of records) {
-      if (typeof r.profit !== 'number') continue;
-      sum += r.profit;
-      staked += (r.bet || 0) * r.hands.reduce((a, h) => a + (h.doubled ? 2 : 1), 0);
-      path.push({ i: path.length + 1, start: r.start, profit: r.profit, total: sum, bet: typeof r.bet === 'number' ? r.bet : null });
+      const net = netOf(r), profit = inBets ? net : r.profit, bet = inBets ? 1 : typeof r.bet === 'number' ? r.bet : null;
+      if (typeof profit !== 'number') continue;
+      const would = ideal(r), wrong = (r.moves || []).some(isSlip);
+      // A round that was dealt again stands on its own. Otherwise the difference is added to the real
+      // profit, which also holds what cannot be seen in the cards, like a doubled split hand.
+      const best = bet === null || would === null ? profit : r.best && !r.split ? would * bet : net === null ? profit : profit + (would - net) * bet;
+      sum += profit; ideals += best; fair += (r.edge || 0) * (bet || 0);
+      staked += (bet || 0) * r.hands.reduce((a, h) => a + (h.doubled ? 2 : 1), 0);
+      if (wrong) { slips++; cost += lost(r) * (bet || 0); if (!r.best) guessed++; }
+      path.push({ i: path.length + 1, start: r.start, profit, total: sum, bet, ideal: best, idealTotal: ideals, fairTotal: fair, balance: typeof r.balance === 'number' ? r.balance : null, rec: r });
     }
     const pick = (better) => path.reduce((a, p) => (a === null || better(p.profit, a.profit) ? p : a), null);
-    return { rounds: records.length, known: path.length, unknown: records.length - path.length, total: sum, staked, best: pick((a, b) => a > b), worst: pick((a, b) => a < b), path };
+    return {
+      rounds: records.length, known: path.length, unknown: records.length - path.length, total: sum, staked, best: pick((a, b) => a > b), worst: pick((a, b) => a < b), path,
+      ideal: ideals, fair, slips, cost, guessed, // slips: rounds with another move than the best one; cost: what those lose on average; guessed: slips never dealt again
+    };
+  }
+
+  // ---------- the log ----------
+
+  /*
+   * Says what is new on the table, once for each fact and never again in every picture:
+   * say(type, fields, time). It only watches, so it cannot change what is read.
+   *   view(name, place, time)   what the picture shows: 'found', 'zoomed', 'small' or 'lost'
+   *   look(state, time)         after every push()
+   *   moves(record, time)       the moves of a hand that just finished, and how long each took
+   */
+  function createJournal(say) {
+    let id = null, pictures = 0, told = new Set(), now = {}, turns = new Map();
+    let shown = null, next = null, same = 0;
+    const once = (key, type, fields, time) => { if (!told.has(key)) { told.add(key); say(type, fields, time); } };
+    const change = (key, fact, type, fields, time) => { const text = JSON.stringify(fact); if (now[key] !== text) { now[key] = text; say(type, fields, time); } };
+    const short = (x, n = 4) => Number(x.toFixed(n));
+
+    function view(name, place, time) {
+      same = name === next ? same + 1 : 1; next = name;
+      if (same < AGREE || name === shown) return;
+      shown = name;
+      say('table', { seen: name, ...place }, time);
+    }
+
+    function card(key, fields, time) {
+      const face = `${fields.rank}${fields.suit || ''}`, before = now[key];
+      if (told.has(`${key} ${face}`)) return;
+      now[key] = face;
+      once(`${key} ${face}`, 'card', { ...fields, ...(before ? { was: before } : {}) }, time);
+    }
+
+    function look(s, time) {
+      if (!s) { id = null; return; }
+      if (s.start !== id) { id = s.start; pictures = 0; told = new Set(); now = {}; turns = new Map(); say('hand', {}, time); }
+      if (++pictures >= 5 && s.tray !== null && s.tray < EMPTY_TRAY) once('shuffle', 'shuffle', {}, time);
+      if (s.split) once('split', 'split', {}, time);
+      if (s.doubled) once('doubled', 'doubled', {}, time);
+      const which = (i) => (s.split ? { which: i + 1 } : {});
+      const from = (c) => (c.named ? 'you' : c.worked ? 'total' : 'picture');
+      const cards = (list, who) => list.forEach((c, n) => {
+        if (c.rank) card(c.key, { ...who, place: n + 1, rank: c.rank, suit: c.suit, from: from(c), ...(from(c) === 'picture' && c.sample && c.sample.score ? { score: short(c.sample.score, 3) } : {}) }, time);
+      });
+      s.hands.forEach((h, i) => {
+        cards(h.cards, { who: 'me', ...which(i) });
+        if (h.badge) once(`total ${i} ${s.split} ${h.cards.length} ${h.badge}`, 'total', { who: 'me', ...which(i), shows: h.badge, cards: h.cards.length, ...(h.known ? { agrees: h.badge === h.total } : {}) }, time);
+        if (h.kind) once(`badge ${i} ${s.split} ${h.kind}`, 'badge', { ...which(i), shows: h.kind }, time);
+      });
+      cards(s.dealer, { who: 'dealer' });
+      // The arm can hide the dealer's card while its badge already tells what it is worth.
+      if (s.up && s.up.from === 'badge') card('D-0', { who: 'dealer', place: 1, rank: s.up.value === 10 ? '10' : s.up.rank, suit: null, from: 'badge' }, time);
+      if (s.dealerTotal) once(`total D ${s.dealerTotal}`, 'total', { who: 'dealer', shows: s.dealerTotal, cards: s.dealer.length }, time);
+
+      if (s.legal || now.buttons) change('buttons', s.legal, 'buttons', { lit: s.legal && Object.keys(s.legal).filter((m) => s.legal[m]) }, time);
+      if (s.asking || now.insurance) change('insurance', s.asking, 'insurance', { asked: s.asking }, time);
+      if (s.turn !== null || now.turn) change('turn', [s.turn, s.active], 'turn', { yours: s.turn, ...(s.active === null ? {} : which(s.active)) }, time);
+
+      // Since when could you choose, and when did you?
+      const h = s.active === null ? null : s.hands[s.active];
+      const open = h && h.known && h.cards.length > 1 && s.up && !s.over && !h.kind && !s.asking && s.turn !== false ? `${s.split ? s.active + 1 : 0}-${h.cards.length}` : null;
+      if (open && !turns.has(open)) turns.set(open, { from: time, to: null });
+      else if (open) turns.get(open).to = null; // the buttons were only hidden for a moment
+      for (const [key, t] of turns) if (key !== open && t.to === null) t.to = time;
+    }
+
+    function moves(rec, time) {
+      for (const m of rec.moves || []) {
+        const t = turns.get(m.move === 'split' ? '0-2' : `${m.of || 0}-${m.hand.length}`), done = !!t && t.to !== null;
+        say('move', {
+          ...(m.of ? { which: m.of } : {}), cards: m.hand.join(' '), up: m.up, move: m.move, best: m.best, right: !isSlip(m), cost: short(m.cost), value: short(m.expected),
+          took: done ? t.to - t.from : null, ...(m.unsure ? { unsure: true } : {}),
+        }, done ? t.to : time);
+      }
+    }
+    return { view, look, moves };
   }
 
   function summary(records) {
@@ -519,7 +743,7 @@
     return s;
   }
 
-  const api = { createTracker, createPurse, settle, review, advise, insurance, deckTest, summary, latest, money, allCards, total, value, RANKS, EMPTY_TRAY };
+  const api = { createTracker, createPurse, settle, review, replay, ideal, advise, insurance, deckTest, summary, latest, money, createJournal, isSlip, netOf, allCards, total, value, RANKS, EMPTY_TRAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Tracker = api;
 })(typeof self !== 'undefined' ? self : this);

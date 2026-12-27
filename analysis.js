@@ -10,6 +10,8 @@
   const net = (r) => sumBy(r.hands, (h) => h.net || 0);
   const settled = (r) => r.hands.every((h) => h.net !== null && h.net !== undefined);
   const rankOf = (c) => c.replace(/[hdcs]$/, '');
+  // The same round with the best move every time. Rounds that do not hold it: add what the other moves cost on average.
+  const ideal = (r) => (r.best && typeof r.best.net === 'number' ? r.best.net : net(r) + sumBy(r.moves || [], (m) => (m.unsure ? 0 : m.cost)));
   const suitOf = (c) => (/[hdcs]$/.test(c) ? c.slice(-1) : null);
   const value = (r) => (r === 'A' ? 1 : Math.min(10, Number(r) || 10));
 
@@ -71,16 +73,16 @@
     const spread = ref ? ref.spread : 1.15;
 
     // Results in bets, with bigger bets counted as several.
-    let total = 0, expected = 0, variance = 0, peak = 0, drop = 0, wagered = 0, run = 0, bestRun = 0, worstRun = 0;
-    const path = [{ i: 0, net: 0, expected: 0, luck: 0 }];
+    let total = 0, expected = 0, variance = 0, peak = 0, drop = 0, wagered = 0, run = 0, bestRun = 0, worstRun = 0, best = 0;
+    const path = [{ i: 0, net: 0, best: 0, expected: 0, luck: 0 }];
     for (const r of done) {
       const n = net(r) * bet(r);
-      total += n; wagered += bet(r);
+      total += n; wagered += bet(r); best += ideal(r) * bet(r);
       expected += edgeOf(r) * bet(r) - sumBy(r.moves || [], (m) => (m.unsure ? 0 : m.cost)) * bet(r);
       variance += (spread * bet(r)) ** 2;
       peak = Math.max(peak, total); drop = Math.max(drop, peak - total);
       if (n !== 0) { run = Math.sign(n) === Math.sign(run) ? run + Math.sign(n) : Math.sign(n); bestRun = Math.max(bestRun, run); worstRun = Math.min(worstRun, run); }
-      path.push({ i: path.length, net: total, expected, luck: 1.96 * Math.sqrt(variance) });
+      path.push({ i: path.length, net: total, best, expected, luck: 1.96 * Math.sqrt(variance) });
     }
     const luck = variance ? (total - expected) / Math.sqrt(variance) : 0;
 
@@ -120,11 +122,12 @@
       return { id, n: mine.length, right: mine.filter((m) => m.cost < 1e-9).length, should: should.length, missed: should.filter((m) => m.cost >= 1e-9).length, cost: sumBy(mine, (m) => m.cost), expected: mine.length ? sumBy(mine, (m) => m.expected) / mine.length : null };
     });
     const slips = new Map();
-    for (const m of moves) {
-      if (m.cost < 1e-9) continue;
+    for (const [m, r] of all.flatMap((x) => (x.moves || []).map((y) => [y, x]))) {
+      if (m.unsure || m.cost < 1e-9) continue;
       const key = `${m.hand.map((c) => (value(c) === 10 ? '10' : c)).sort().join(' ')}|${value(m.up)}|${m.move}|${m.best}`;
-      const s = slips.get(key) || { hand: m.hand, up: m.up, move: m.move, best: m.best, n: 0, cost: 0 };
+      const s = slips.get(key) || { hand: m.hand, up: m.up, move: m.move, best: m.best, n: 0, cost: 0, chips: null };
       s.n++; s.cost += m.cost; slips.set(key, s);
+      if (r.source === 'live' && r.bet > 0) s.chips += m.cost * r.bet; // on average, in real chips
     }
 
     const cards = all.flatMap((r) => [...r.hands.flatMap((h) => h.cards), ...r.dealer.cards]).filter((c) => rankOf(c) !== '?');
@@ -141,7 +144,7 @@
 
     const doubled = hands.filter((h) => h.doubled), split = done.filter((r) => r.split);
     return {
-      rounds: all.length, settled: done.length, hands: hands.length, total, wagered, expected, luck,
+      rounds: all.length, settled: done.length, hands: hands.length, total, best, wagered, expected, luck,
       margin: 1.96 * Math.sqrt(variance), average: wagered ? total / wagered : null, averageMargin: wagered ? (1.96 * Math.sqrt(variance)) / wagered : null,
       averageExpected: wagered ? expected / wagered : null, edge: done.length ? sumBy(done, (r) => edgeOf(r) * bet(r)) / wagered : ref ? ref.mean : null,
       path, results, dealer, dealerPlayed: finished.length, byUp, starts, byMove, byCount, counted: counted.length,
@@ -155,6 +158,29 @@
     };
   }
 
+  /*
+   * Where the chips went. `path` comes from Tracker.money(). Every group has n rounds, their profit and
+   * what the best move every time would have made of them. Sessions and days are in order of time.
+   */
+  function chipsBy(path) {
+    const group = (key) => {
+      const all = new Map();
+      for (const p of path) {
+        const k = key(p.rec);
+        if (k === null || k === undefined) continue;
+        const g = all.get(k) || { key: k, start: p.start, n: 0, profit: 0, ideal: 0 };
+        g.n++; g.profit += p.profit; g.ideal += p.ideal; all.set(k, g);
+      }
+      return all;
+    };
+    const none = (key) => ({ key, start: null, n: 0, profit: null, ideal: null });
+    const hands = group(startOf), ups = group((r) => (r.up ? value(r.up) : null));
+    return {
+      sessions: [...group((r) => r.session).values()], days: [...group((r) => new Date(r.start).toDateString()).values()],
+      starts: HANDS.map(([name]) => hands.get(name) || none(name)), ups: [2, 3, 4, 5, 6, 7, 8, 9, 10, 1].map((v) => ({ ...(ups.get(v) || none(v)), key: v === 1 ? 'A' : String(v) })),
+    };
+  }
+
   // Fewer points for drawing, always keeping the last one.
   function thin(path, most) {
     if (path.length <= most) return path;
@@ -165,7 +191,7 @@
   // How many hands until skill would show through luck, for a given average result.
   const handsToTell = (edge, spread = 1.15) => (edge ? Math.ceil((1.96 * spread / edge) ** 2) : Infinity);
 
-  const api = { analyse, chiTail, range, thin, handsToTell, net };
+  const api = { analyse, chipsBy, chiTail, range, thin, handsToTell, net };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Analysis = api;
 })(typeof self !== 'undefined' ? self : this);

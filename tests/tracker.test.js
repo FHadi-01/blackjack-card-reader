@@ -223,8 +223,244 @@ test('adds up profit and loss', () => {
 });
 
 test('a dealer blackjack is never counted as your move', () => {
-  const B = require('../engine.js');
   const rec = (dealer) => ({ up: 'A', split: false, dealer: { cards: dealer }, hands: [{ cards: ['4d', '9c'], doubled: false }] });
   assert.deepEqual(T.review(B, B.DEFAULT_RULES, rec(['Ah', 'Qd'])), []);
   assert.equal(T.review(B, B.DEFAULT_RULES, rec(['Ah', '7d'])).length, 1);
+});
+
+// ---------- the best move every time ----------
+
+const B = require('../engine.js'), RULES = B.DEFAULT_RULES;
+const net = (cards, dealer, result, doubled = false) => ({ start: 1, up: dealer.split(' ')[0].slice(0, -1), split: false, dealer: { cards: dealer.split(' '), total: T.total(dealer.split(' ').map((c) => c.slice(0, -1))) }, hands: [{ cards: cards.split(' '), doubled, net: result }] });
+const again = (...r) => { const x = T.replay(B, RULES, net(...r)); return [x.net, x.how]; };
+
+test('deals a round again with the best move every time', () => {
+  // You hit 16 against a 6 and went bust. That king would have bust the dealer.
+  assert.deepEqual(again('Kh 6d Kc', '6h 10s', -1), [1, 'same cards']);
+  // You doubled 12 against a 6: the same card, and only one bet to win.
+  assert.deepEqual(again('Kh 2d Kc', '6h 10s', -2, true), [1, 'same cards']);
+  // You only hit 11 against a 6. The card made 21 and the dealer went bust, so a double wins two.
+  assert.deepEqual(again('5h 6d Kc', '6s 10s 9d', 1), [2, 'same cards']);
+  // You stood on 12 against a 7 and won, because the dealer went bust. With hits you go bust yourself: luck.
+  assert.deepEqual(again('Kh 2d', '7h 5s 4d 9c', 1), [-1, 'same cards']);
+  // The best move every time: what really happened.
+  assert.deepEqual(again('Kh Qd', '6h 10s 5c', -1), [-1, 'played']);
+  assert.deepEqual(again('Kh Qd', '6h 10s 5c', null), [null, 'played']);
+  assert.deepEqual(again('Kh ?', '6h 10s Kc', 1), [1, 'played']); // cannot be judged
+  assert.deepEqual(again('Ah Kd', '6h 10s', 1.5), [1.5, 'played']);
+  assert.deepEqual(again('9h 4d', '10h As', -1), [-1, 'played']); // the dealer had blackjack: no choice to make
+});
+
+test('takes the average where the cards run out', () => {
+  // You stood on 12 against a 7. Dealt again you draw the dealer's 5 and stand on 17. The dealer has 16
+  // and needs a card nobody saw: 2 to 5 beat you, an ace is a draw and 6 to king is a bust.
+  const [won, how] = again('Kh 2d', '7h 9s 5c', -1);
+  assert.equal(how, 'average');
+  assert.ok(Math.abs(won - (24 + 23 + 24 + 23 + 95 - (23 + 24 + 24 + 23)) / 307) < 1e-5, String(won));
+  // The dealer's second card was never seen: worse than knowing it is a ten, better than losing.
+  const [unseen] = again('Kh 6d Kc', '6h', -1);
+  assert.ok(unseen > -0.3 && unseen < 1, String(unseen));
+  assert.equal(again('Kh 6d Kc', '6h ?', -1)[0], unseen);
+});
+
+test('a split counts at its average worth', () => {
+  const stood = net('8h 8d', '6h 10s 5c', -1), worth = T.advise(B, RULES, { hand: ['8', '8'], up: '6' });
+  assert.equal(worth.best, 'split');
+  const r = T.replay(B, RULES, stood);
+  assert.deepEqual([r.how, Math.abs(r.net - worth.moves.split) < 1e-5], ['average', true]);
+  // A pair of tens that was split by mistake: what happened, and what that costs on average.
+  const tens = { ...net('Kh 9c', '6h 10s 9c', 1), split: true, hands: [{ cards: ['Kh', '9c'], net: 1 }, { cards: ['Qh', '8c'], net: 1 }] };
+  const cost = T.review(B, RULES, tens).reduce((a, m) => a + m.cost, 0), t = T.replay(B, RULES, tens);
+  assert.ok(cost > 0.1);
+  assert.deepEqual([t.how, Math.abs(t.net - 2 - cost) < 1e-9], ['average', true]);
+  assert.deepEqual(T.review(B, RULES, tens).map((m) => m.of), [undefined, 1, 2]);
+});
+
+test('knows about cards that were gone, and about insurance', () => {
+  // 16 against a ten: hit from a fresh deck, stand once many small cards are gone.
+  const gone = ['2', '3', '4', '5'].flatMap((r) => Array(14).fill(r)), r = net('Kh 6d', '10h 7s', -1);
+  assert.notEqual(T.replay(B, RULES, r).how, 'played');
+  assert.equal(T.replay(B, RULES, r, gone).how, 'played');
+  // Insurance is right only when tens are plenty.
+  const ace = { ...net('Kh 9d', 'Ah Ks', -1), insurance: true };
+  assert.deepEqual(T.replay(B, RULES, ace), { net: -1, how: 'played' });
+  assert.deepEqual(T.replay(B, RULES, ace, gone.concat(Array(20).fill('6'))), { net: 0, how: 'same cards' });
+});
+
+test('dealing again is right on average', () => {
+  // Someone who plays half the moves at random. Played again, that must come to what the best moves are worth.
+  let seed = 4321;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, game = require('../table.js').createGame({ T, rules: RULES, random });
+  let sum = 0, square = 0;
+  const rounds = 6000;
+  for (let i = 0; i < rounds; i++) {
+    game.deal();
+    while (game.turn()) {
+      const s = game.state(), h = s.hands[s.active], best = T.advise(B, RULES, { hand: h.cards.map((c) => c.rank), up: s.up.rank, split: s.split }).best, some = ['stand', 'hit', 'double'].filter((m) => s.legal[m]);
+      game.act(!s.split && random() < 0.5 ? some[Math.floor(random() * some.length)] : s.legal[best] ? best : 'hit');
+    }
+    // Compared with the usual estimate, which has the same luck in it, so the difference is small.
+    const rec = game.record(), d = T.replay(B, RULES, rec).net - T.netOf(rec) - T.review(B, RULES, rec).reduce((a, m) => a + (m.unsure ? 0 : m.cost), 0);
+    sum += d; square += d * d;
+  }
+  assert.ok(Math.abs(sum / rounds) < 4 * Math.sqrt(square) / rounds, `${sum / rounds}`);
+});
+
+test('adds up the best moves next to what happened', () => {
+  const slip = [{ move: 'hit', best: 'stand', cost: 0.2, expected: 0.1 }], fine = [{ move: 'stand', best: 'stand', cost: 0 }];
+  const r = (net, more) => ({ start: 1, hands: [{ net, cards: ['Kh', '6d'] }], split: false, moves: fine, edge: 0.01, ...more });
+  const m = T.money([
+    r(-1, { bet: 1000, profit: -1000, moves: slip, best: { net: 1, how: 'same cards' } }), r(1, { bet: 2000, profit: 2000, best: { net: 1, how: 'played' } }),
+    r(-1, { bet: 1000, profit: -1000, moves: slip }), // from before rounds were dealt again
+    r(1, { bet: 1000, profit: 500, insurance: true, best: { net: 1, how: 'played' } }), // insurance taken for nothing
+    r(1, { split: true, bet: 1000, profit: 2000, best: { net: 1.2, how: 'average' } }), // one hand was doubled unseen
+    r(1, { moves: slip }),
+  ]);
+  assert.deepEqual(m.path.map((p) => Math.round(p.ideal)), [1000, 2000, -800, 1000, 2200]);
+  assert.deepEqual([m.total, Math.round(m.ideal), Math.round(m.fair), m.slips, m.guessed, Math.round(m.cost)], [2500, 5400, 60, 2, 1, 400]);
+  const bets = T.money([r(-1, { moves: slip }), r(1), r(null)], true);
+  assert.deepEqual([bets.known, bets.total, bets.ideal.toFixed(3), bets.path[0].bet], [2, 0, '0.200', 1]);
+});
+
+test('sorts chips by session, day, starting hand and dealer card', () => {
+  const S = require('../analysis.js'), day = (d, h) => new Date(2026, 11, d, h).getTime();
+  const r = (start, session, profit, cards, up) => ({ start, session, up, split: false, bet: 1000, profit, moves: [], hands: [{ cards: cards.split(' '), net: profit / 1000 }] });
+  const by = S.chipsBy(T.money([r(day(26, 20), 'a', 1000, 'Kh 6d', '6'), r(day(26, 21), 'a', -1000, 'Kh 6d', 'K'), r(day(26, 22), 'b', 1500, 'Ah Kd', 'Q'), r(day(27, 1), 'b', -1000, '8h 8d', '6')]).path);
+  assert.deepEqual(by.sessions.map((g) => [g.key, g.n, g.profit]), [['a', 2, 0], ['b', 2, 500]]);
+  assert.deepEqual(by.days.map((g) => [g.n, g.profit]), [[3, 1500], [1, -1000]]);
+  assert.deepEqual(by.starts.filter((g) => g.n).map((g) => [g.key, g.profit]), [['Hard 12 to 16', 0], ['Pair', -1000], ['Blackjack', 1500]]);
+  assert.deepEqual(by.ups.filter((g) => g.n).map((g) => [g.key, g.n, g.profit]), [['6', 2, 0], ['10', 2, 500]]);
+});
+
+// ---------- the log ----------
+
+test('the journal tells each new fact once', () => {
+  const said = [], j = T.createJournal((type, fields, time) => said.push([type, fields, time])), t = T.createTracker({ badgeTotal: R.badgeTotal, finish: (s) => { const r = T.settle(s); j.moves({ ...r, moves: T.review(B, RULES, r) }, time); } });
+  let time = 0;
+  const show = (what, times, more = {}) => { for (let i = 0; i < times; i++) { time += 200; j.view('found', { x: 5 }, time); j.look(t.push(what ? { ...picture(what), ...more } : { hands: [], dealer: { cards: [] } }, time), time); } };
+  const lit = { buttons: { stand: true, hit: true, split: false, double: true } }, dark = { buttons: { stand: false, hit: false, split: false, double: false } };
+  const start = { mine: '8c 3s', total: 11, dealer: '4d', dealerTotal: 4, down: true }, more = { ...start, mine: '8c 3s 5d', total: 16 };
+  show(null, 4);
+  show(start, 6, dark); show(start, 10, lit); show(more, 6, dark); show(more, 5, lit);
+  show({ mine: '8c 3s 5d', total: 16, kind: 'won', dealer: '4d Ks 9c', dealerTotal: 23 }, 8, dark); show(null, 8);
+  const of = (type) => said.filter((e) => e[0] === type).map((e) => e[1]);
+  assert.deepEqual(of('table'), [{ seen: 'found', x: 5 }]);
+  assert.equal(of('hand').length, 1);
+  assert.deepEqual(of('card').map((c) => `${c.who} ${c.place} ${c.rank}${c.suit}`), ['me 1 8c', 'me 2 3s', 'dealer 1 4d', 'me 3 5d', 'dealer 2 Ks', 'dealer 3 9c']);
+  assert.deepEqual(of('card')[0], { who: 'me', place: 1, rank: '8', suit: 'c', from: 'picture', score: 0.95 });
+  assert.deepEqual(of('total').map((c) => [c.who, c.shows]), [['me', 11], ['me', 16], ['dealer', 23]]);
+  assert.deepEqual(of('buttons').map((b) => b.lit.join()), ['', 'stand,hit,double', '', 'stand,hit,double', '']);
+  assert.deepEqual(of('turn').map((b) => b.yours), [false, true, false, true, false]);
+  assert.deepEqual(of('badge'), [{ shows: 'won' }]);
+  const moves = of('move');
+  assert.deepEqual(moves.map((m) => [m.cards, m.up, m.move, m.best, m.right]), [['8 3', '4', 'hit', 'double', false], ['8 3 5', '4', 'stand', 'stand', true]]);
+  // From the second lit picture until the buttons went out, or until the dealer's next card came.
+  assert.deepEqual(moves.map((m) => m.took), [2000, 800]);
+});
+
+test('the journal marks cards you named, and a shuffle', () => {
+  const said = [], j = T.createJournal((type, fields) => said.push([type, fields])), t = T.createTracker({ badgeTotal: R.badgeTotal, finish() {} });
+  for (let i = 0; i < 12; i++) j.look(t.push({ ...picture({ ...START, mine: '! 6s', total: 14 }), tray: 0.05 }, i * 200), i * 200);
+  for (let i = 0; i < 3; i++) { t.fix('M-0', '9'); j.look(t.state(), 3000 + i); }
+  const mine = said.filter(([type, c]) => type === 'card' && c.who === 'me' && c.place === 1).map((e) => e[1]);
+  assert.deepEqual(mine.map((c) => [c.rank, c.from, c.was]), [['8', 'total', undefined], ['9', 'you', '8']]);
+  assert.equal(said.filter((e) => e[0] === 'shuffle').length, 1);
+});
+
+// ---------- hands and chips that go out of sight ----------
+
+// Steps of [picture, how many, milliseconds between them]. null: no table to be seen, 'empty': a table without cards.
+function watch(...steps) {
+  const done = [], states = [], t = T.createTracker({ badgeTotal: R.badgeTotal, finish: (s) => done.push(T.settle(s)) });
+  let time = 0;
+  for (const [r, times, gap = 160] of steps) {
+    for (let i = 0; i < times; i++) t.push(r === null ? null : typeof r === 'string' ? { hands: [], dealer: { cards: [] }, stage: r === 'bet' ? 'bet' : null } : r.hands ? r : picture(r), (time += gap));
+    states.push(t.state());
+  }
+  return { done, states, mine: states.map((s) => s && ranks(s.hands[0].cards).join(' ')) };
+}
+const LOST = { mine: '2c 7d Qc', total: 19, kind: 'lost', dealer: '4d Ks 2c 5s', dealerTotal: 21 };
+
+test('a hand that was hidden before its result is saved once', () => {
+  for (const [what, hidden] of [
+    ['all cards behind something', [['empty', 12]]],
+    ['a menu for 20 seconds', [[null, 100, 200]]],
+    ['a menu for 5 minutes', [[null, 300, 1000]]],
+    ['the last card covered', [[{ ...START, mine: '2c 7d' }, 40]]],
+    ['back with the last card still covered', [[null, 100, 200], [{ ...START, mine: '2c 7d' }, 10]]],
+    ['back while the cards are not clear yet', [['empty', 12], [{ ...START, mine: '2c 7d !' }, 10]]],
+  ]) {
+    const { done, mine } = watch([START, 5], ...hidden, [START, 1], [LOST, 6], ['bet', 8]);
+    assert.deepEqual([mine.at(-3), done.length, done[0].hands[0].cards.length, done[0].hands[0].net, done[0].complete], ['2 7 Q', 1, 3, -1, true], what);
+  }
+  // Once the result was seen, or the buttons for the next bet are there, an empty table still ends it.
+  assert.equal(watch([START, 5], [LOST, 6], ['empty', 6]).done.length, 1);
+  assert.equal(watch([START, 5], ['bet', 6]).done.length, 1);
+  assert.equal(watch([START, 5], ['empty', 6]).done.length, 0);
+});
+
+test('a new deal closes the hand that went out of sight', () => {
+  const next = (mine, more = {}) => ({ mine, dealer: '9h', down: true, ...more });
+  for (const hidden of [['empty', 12], [null, 100, 200]]) {
+    // It begins with the same card. The old hand must not come back for it, because its move would be wrong.
+    const { done, mine } = watch([START, 5], hidden, [next('2c'), 4], [next('2c 5h'), 5], [next('2c 5h'), 6]);
+    assert.deepEqual([mine.slice(2, 4), mine.at(-1), done.length, done[0].hands[0].cards, done[0].hands[0].net], [[null, null], '2 5', 1, ['2c', '7d', 'Qc'], null]);
+  }
+  // Its second card is not clear yet, or only the dealer's card lies there.
+  for (const now of [next('2c !'), { hands: [], dealer: { cards: [card('9h')], badge: null } }]) assert.deepEqual(watch([{ ...START, mine: '2c 7d' }, 5], ['empty', 12], [now, 3]).mine.at(-1), null);
+  // The same ranks in other suits, and the same first cards for good.
+  assert.deepEqual(watch([{ ...START, mine: '2c 7d' }, 5], [null, 100, 200], [next('2h 7s'), 12]).done.map((r) => r.hands[0].cards), [['2c', '7d']]);
+  const same = watch([START, 5], [null, 100, 200], [next('2c 7d'), 40]);
+  assert.deepEqual([same.done.length, same.mine.at(-1)], [1, '2 7']);
+  // One card and then nothing for a long time: whatever lies there now is another hand.
+  const one = watch([{ mine: '2c', dealer: '4d' }, 5], [null, 100, 200], [next('2c 5h'), 5]);
+  assert.deepEqual([one.done.length, one.mine.at(-1), one.states.at(-1).start], [0, '2 5', 5 * 160 + 100 * 200 + 160]);
+});
+
+test('chips after they were out of sight', () => {
+  const three = hand(-1, { cards: ['2c', '7d', 'Qc'] }), won = [[50000, ''], [45000, 1], [55000, 'over'], [55000, '', 30, rec(1, 1)]];
+  // A hand of 5,000 was lost unseen and 4,000 of the next bet lies there already. A win shows what the bet was, a loss does not.
+  const dark = [[null, '', 60], [46000, '', 5]];
+  assert.deepEqual(chips(...won, ...dark, [45000, 2], [45000, 'over'], [45000, '', 5, rec(2, -1)]).told[2], money(null, null, 45000));
+  assert.deepEqual(chips(...won, ...dark, [45000, 2], [55000, 'over'], [55000, '', 5, rec(2, 1)]).told[2], money(5000, 5000, 55000));
+  // The same when the end of the hand before it was not seen.
+  assert.deepEqual(chips([50000, ''], [45000, 1], [null, 1, 60], [46000, '', 5], [45000, 2], [45000, 'over'], [45000, '', 5, rec(2, -1)]).told[2], money(null, null, 45000));
+  // Insurance may have been taken unseen: this win of 5,000 only brought 2,500.
+  assert.deepEqual(chips(...won, [null, '', 60], [42500, 2], [52500, 'over'], [52500, '', 5, rec(2, 1, { up: 'A' })]).told[2], money(null, null, 52500));
+  // The chips do not fit the result, so something else happened too.
+  assert.deepEqual(chips([50000, ''], [45000, 1], [null, 1, 60], [60000, 'over'], [60000, '', 5, rec(1, 1)]).told[1], money(null, null, 60000));
+  // Out of sight for 3 seconds only: too short for a whole hand, so the last one still tells what there was.
+  assert.deepEqual(chips(...won, [null, '', 20], [51000, '', 5], [50000, 2], [50000, 'over'], [50000, '', 5, rec(2, -1)]).told[2], money(5000, -5000, 50000));
+  // The same while the cards are dealt. A double or a split in those seconds would make the bet look twice as big, so then it stays unknown.
+  const dealing = (left, end, net) => chips(...won, [null, 2, 20], [left, 2], [end, 'over'], [end, '', 5, rec(2, net)]).told[2];
+  assert.deepEqual(dealing(50000, 50000, -1), money(5000, -5000, 50000));
+  assert.deepEqual(dealing(45000, 45000, hand(-2, { doubled: true })), money(null, null, 45000));
+  assert.deepEqual(dealing(45000, 65000, [1, 1]), money(null, null, 65000));
+  // After ten seconds the chips from before it say nothing about this bet.
+  assert.deepEqual(chips(...won, [null, 2, 60], [40000, 2], [40000, 'over'], [40000, '', 5, rec(2, -1)]).told[2], money(null, null, 40000));
+  // The number was seen long enough before the bet.
+  assert.deepEqual(chips(...won, [null, '', 60], [48000, '', 30], [40000, 2], [40000, 'over'], [40000, '', 5, rec(2, -1)]).told[2], money(8000, -8000, 40000));
+  // A menu during a hand, and as many chips as before: nothing happened, so all is known.
+  const split = [[50000, ''], [45000, 1], [40000, 1]], both = [[50000, 'over'], [50000, '', 5, rec(1, [hand(1), three])]];
+  assert.deepEqual(chips(...split, [null, 1, 60], [40000, 1], ...both).told[1], money(5000, 0, 50000));
+  // Other chips than before: one of the hands may have been doubled.
+  assert.deepEqual(chips(...split, [null, 1, 60], [35000, 1], ...both).told[1], money(5000, null, 50000));
+  // The hand itself was out of sight and goes on: its chips are not those after the result.
+  assert.deepEqual(chips([50000, ''], [45000, 1], [45000, '', 10], [45000, 1], [40000, 1], [40000, 'over'], [40000, '', 5, rec(1, [three, hand(-1)])]).told[1], money(5000, -10000, 40000));
+});
+
+test('free chips after a hand do not make its profit unknown', () => {
+  const { told, later } = chips([50000, ''], [45000, 1], [42500, 1], [42500, 'over'], [42500, '', 40, rec(1, -1, { insurance: true })], [43730, '', 10], [38730, 2]);
+  assert.deepEqual([told[1], later], [money(5000, -7500, 42500), [{ start: 1, ...money(5000, -7500, 43730) }]]);
+});
+
+test('another bet right after a hand that was paid too late to see', () => {
+  const next = (net, bet) => chips([50000, ''], [45000, 1], [45000, 'over'], [45000, '', 3, rec(1, net)], [50000 + 5000 * net - bet, 2], [50000 + 5000 * net - bet, 'over'], [50000 + 5000 * net - bet, '', 5, rec(2, -1)]).told[2];
+  assert.deepEqual([next(0, 10000), next(1, 15000)], [money(10000, -10000, 40000), money(15000, -15000, 40000)]);
+});
+
+test('insurance when the count cannot be right', () => {
+  const hand = ['9', '7'], plain = T.insurance({ hand });
+  assert.deepEqual(T.insurance({ hand, seen: Array(97).fill('K') }), plain);
+  assert.ok(T.insurance({ hand, seen: Array(40).fill('K') }).chance < plain.chance);
 });

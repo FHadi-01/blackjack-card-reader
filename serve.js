@@ -32,6 +32,8 @@ function createServer(dataDir, mouse = createMouse()) {
   const append = (file, ...list) => { fs.mkdirSync(dataDir, { recursive: true }); fs.appendFileSync(at(file), list.map((o) => JSON.stringify(o) + '\n').join('')); };
   // Clearing keeps the old file beside the new one.
   const setAside = (name) => { if (fs.existsSync(at(`${name}.jsonl`))) fs.renameSync(at(`${name}.jsonl`), at(`${name}-before-${Date.now()}.jsonl`)); };
+  // One log file for each day, by this computer's clock.
+  const today = () => { const d = new Date(), two = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
   const isRound = (o) => isObject(o) && Array.isArray(o.hands);
   const isObject = (o) => o && typeof o === 'object' && !Array.isArray(o);
 
@@ -55,6 +57,11 @@ function createServer(dataDir, mouse = createMouse()) {
       return mouse.send(o.do, o.x, o.y);
     },
     '/api/samples': (o) => { if (!Array.isArray(o) || !o.every((s) => isObject(s) && typeof s.px === 'string')) return false; append('samples.jsonl', ...o); },
+    // Everything the live page noticed, as small facts with a time.
+    '/api/log': (o) => {
+      if (!Array.isArray(o) || !o.length || o.length > 200 || !o.every((e) => isObject(e) && JSON.stringify(e).length < 4096)) return false;
+      append(`log-${today()}.jsonl`, ...o);
+    },
     '/api/forget': () => setAside('samples'), // what the player taught it
     '/api/picture': (o) => {
       const m = isObject(o) && NAME.test(o.name) && /^data:image\/webp;base64,([A-Za-z0-9+/=]+)$/.exec(o.image);

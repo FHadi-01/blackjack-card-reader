@@ -1,0 +1,161 @@
+'use strict';
+// The real page with made-up readings and a made-up clock, so a whole evening takes seconds: what it
+// says and saves when the table goes out of sight, a shuffle is missed or a card is misread.
+const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+const site = require('./site.js')(test, expect);
+const { SCREENS } = require('./pretend.js');
+const T = require('../tracker.js');
+
+// Runs in the page before its own scripts: window.W holds the picture that is "seen" and the time.
+function fake() {
+  const W = window.W = { now: 1798400000000, at: null, reading: null, tick: null };
+  const real = window.Worker;
+  window.Worker = function (url) { return /tick\.js/.test(url) ? { set onmessage(f) { W.tick = () => f({}); } } : new real(url); };
+  Date.now = () => W.now;
+  let reader;
+  Object.defineProperty(window, 'Reader', { configurable: true, get: () => reader, set(v) { reader = v; v.locate = () => W.at; v.read = () => W.reading; } });
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = 1000; c.height = 750;
+    setInterval(() => { x.fillStyle = x.fillStyle === '#111111' ? '#121212' : '#111111'; x.fillRect(0, 0, 1000, 750); }, 50);
+    return c.captureStream(30);
+  };
+}
+
+const LIT = { stand: true, hit: true, split: false, double: true };
+const cards = (text) => text.split(' ').filter(Boolean).map((c, i) => ({ ...(c === '#' ? { state: 'back' } : { state: 'read', rank: c.slice(0, -1), suit: c.slice(-1), score: 0.95 }), box: { x: 450 + 25 * i, y: 440, w: 20, h: 60 } }));
+const badge = (text, kind = 'waiting') => (text ? { kind, text: String(text), score: 0.95 } : null);
+// One reading: my cards and what the game says they make, the dealer's cards, and more. No cards: an empty table before a bet.
+const table = (mine, total, dealer = '', more = {}) => ({
+  hands: mine ? [{ l: 450, cards: cards(mine), badge: badge(total, more.kind) }] : [], dealer: { cards: cards(dealer), badge: badge(more.house) },
+  doubled: false, tray: more.tray === undefined ? 0.9 : more.tray, buttons: LIT, stage: mine ? 'play' : 'bet', pointer: null, balance: { text: String(more.chips || 50000), score: 0.95 },
+});
+const EMPTY = [table('', 0), 8], TURN = [table('10h 4s', 14, '9c #', { house: 9 }), 8], LOST = [table('10h 4s', 14, '9c Kd', { house: 19, kind: 'lost' }), 6];
+
+async function open(page) {
+  site.watch(page);
+  await page.addInitScript(fake);
+  await page.goto(site.url);
+  await share(page);
+}
+async function share(page) {
+  await page.getByRole('button', { name: 'Choose the iPad window' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(async () => { await page.evaluate(() => window.W.tick()); await expect(page.locator('#status')).not.toHaveText(/^Connected|^Not connected/, { timeout: 100 }); }).toPass();
+}
+// Steps of [reading, how many pictures, milliseconds between them]. null: no table in the picture, 'zoom': the game's Zoom is on.
+const play = (page, ...steps) => page.evaluate((list) => {
+  const { W } = window;
+  for (const [r, times, gap = 160] of list) {
+    W.at = r ? { x: 150, y: 20, k: 0.7, width: 700, small: false, ...(r === 'zoom' ? { zoom: true } : {}) } : null;
+    W.reading = r === 'zoom' ? null : r;
+    for (let i = 0; i < times; i++) { W.now += gap; W.tick(); }
+  }
+}, steps);
+const saved = () => T.latest(site.lines('rounds.jsonl')).map((r) => [r.hands[0].cards.join(' '), r.hands[0].net]);
+const logged = () => fs.readdirSync(site.file('.')).filter((f) => f.startsWith('log-')).flatMap((f) => site.lines(f));
+
+test('says where the table went after two seconds, and calls the move again at once', async ({ page }) => {
+  await open(page);
+  const call = page.locator('#odds .call'), line = page.locator('#now strong');
+  await play(page, EMPTY, TURN);
+  await expect(call).toHaveText('Hit');
+  await play(page, [null, 6]); // one second
+  await expect(call).toHaveText('Hit');
+  await play(page, [null, 10]);
+  await expect(call).toHaveText('Where is the table?');
+  await expect(line).toHaveText('Where is the table?');
+  await play(page, [TURN[0], 1]);
+  await expect(call).toHaveText('Hit');
+  await expect(line).toHaveText('Hit');
+  // The same with Zoom, which says so at once.
+  await play(page, ['zoom', 20]);
+  await expect(call).toHaveText('Untick ZOOM');
+  await play(page, [TURN[0], 1]);
+  await expect(call).toHaveText('Hit');
+});
+
+test('a hand is saved once when the table is gone for minutes or the picture stops', async ({ page }) => {
+  await open(page);
+  await play(page, EMPTY, TURN, ['zoom', 200, 1000], TURN);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await share(page);
+  await play(page, TURN);
+  await expect(page.locator('#odds .call')).toHaveText('Hit');
+  await play(page, LOST, EMPTY);
+  await expect(page.locator('#rounds tbody tr')).toHaveCount(1);
+  await expect(page.locator('#count dd').first()).toHaveText('4 of 312');
+  expect(saved()).toEqual([['10h 4s', -1]]);
+  // A finished hand is saved when you stop, and a kept one when a screenshot is opened. That one is only a try-out.
+  await play(page, [table('8h 9s', 17, '9c #', { house: 9 }), 8], [table('8h 9s', 17, '9c Kd', { house: 19, kind: 'lost' }), 6]);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect.poll(saved).toHaveLength(2);
+  await share(page);
+  await play(page, EMPTY, TURN);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  expect(saved()).toHaveLength(2);
+  await page.locator('#file').setInputFiles(path.join(SCREENS, '14.png'));
+  await expect.poll(saved).toEqual([['10h 4s', -1], ['8h 9s', -1], ['10h 4s', null]]);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('#count dd').first()).toHaveText('11 of 312');
+});
+
+test('says to check the cards when they do not make what the game shows', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 });
+  await open(page);
+  const call = page.locator('#odds .call'), wrong = (mine, total) => [table(mine, total, '9c #', { house: 9 }), 8];
+  await play(page, EMPTY, wrong('8h 6s', 16)); // the 8 is really a 10
+  await expect(call).toHaveText('Check the cards');
+  await expect(page.locator('#odds')).toContainText('Your cards make 14, but the game shows 16. Tap the wrong one under the picture to correct it.');
+  await expect(page.locator('#now')).toHaveText('Check the cards'); // and no chances beside it
+  await page.getByRole('button', { name: '8, change it' }).click();
+  await page.locator('#ask').getByRole('button', { name: '10', exact: true }).click();
+  await expect(call).toHaveText('Hit');
+  // More than 21 by a misread card is not a bust.
+  await play(page, wrong('8h 6s 9d', 21));
+  await expect(call).toHaveText('Check the cards');
+});
+
+test('counts again when a shuffle was missed', async ({ page }) => {
+  await open(page);
+  const played = page.locator('#count dd').first(), said = page.locator('#count > p');
+  const round = (mine, total) => [[table(mine, total, '9c #', { house: 9 }), 4], [table(mine, total, '9c Kd', { house: 19, kind: 'lost' }), 5], EMPTY];
+  // Six decks hold 24 twos. Three hands of eight are possible, a fourth is not.
+  const twos = round('2h 2s 2d 2c 2h 2s 2d 2c', 16);
+  await play(page, EMPTY, ...twos, ...twos, ...twos);
+  await expect(played).toHaveText('30 of 312');
+  await expect(said).not.toContainText('again');
+  await play(page, [table('2h 7s', 9, '9c #', { house: 9 }), 8]);
+  await expect(page.locator('#odds .call')).toHaveText('Hit');
+  await expect(played).toHaveText('3 of 312');
+  await expect(said).toContainText(/I started counting again at .*, because more cards had gone by than six decks can deal, so I missed a shuffle\.$/);
+  await expect.poll(() => logged().filter((e) => e.type === 'recount').map((e) => [e.why, e.played]), { timeout: 10000 }).toEqual([['too many cards', 30]]);
+});
+
+test('counts again when the tray is emptied between two hands', async ({ page }) => {
+  await open(page);
+  const played = page.locator('#count dd').first(), said = page.locator('#count > p'), bare = (n, more) => [{ ...table('', 0, '', { tray: 0 }), ...more }, n];
+  await play(page, EMPTY, TURN, LOST, EMPTY, bare(6));
+  await expect(played).toHaveText('4 of 312');
+  await play(page, bare(4));
+  await expect(played).toHaveText('0 of 312');
+  await expect(said).toContainText('Counting since the shuffle at');
+  // The first cards of a new deck are not in the tray yet when the next bet is placed.
+  await play(page, [table('10h 4s', 14, '9c #', { house: 9, tray: 0 }), 8], [table('10h 4s', 14, '9c Kd', { house: 19, kind: 'lost', tray: 0 }), 6], bare(30));
+  await expect(played).toHaveText('4 of 312');
+  // Something in front of the table can look like an empty tray, but then the buttons are gone too.
+  await play(page, EMPTY, bare(30, { buttons: null, stage: null }));
+  await expect(played).toHaveText('4 of 312');
+});
+
+test('says why a round has no profit', async ({ page }) => {
+  const round = (i, more) => ({ id: `r${i}`, session: 'before', source: 'live', deck: 'carry', start: 1798300000000 + i, hands: [{ cards: ['10h', '6d'], total: 16, result: 'lost', doubled: false, net: -1 }], split: false, dealer: { cards: ['4s', '10c', '6h'], total: 20 }, up: '4', emptyTray: false, complete: true, problems: [], moves: [], profit: null, balance: null, ...more });
+  const known = round(1, { bet: 5000, profit: -5000, balance: 45000 }), noBet = round(2, { bet: null }), noPay = round(3, { bet: 5000 });
+  const says = async (...rounds) => { fs.writeFileSync(site.file('rounds.jsonl'), rounds.map((r) => JSON.stringify(r)).join('\n') + '\n'); await page.goto(site.url); return expect(page.locator('#money')); };
+  site.watch(page);
+  await (await says(known, noBet)).toContainText('1 round is not in these totals, because I could not see the bet in chips. In bets it comes to −1.0 bet.');
+  await (await says(known, noPay)).toContainText('1 round is not in these totals, because the chips did not show what it paid. In bets it comes to −1.0 bet.');
+  await (await says(known, noBet, noPay)).toContainText('2 rounds are not in these totals, because I could not see the bet in chips, or the chips did not show what they paid. In bets they come to −2.0 bets.');
+});

@@ -36,9 +36,9 @@ The count only helps if used cards really stay out of the deck. The page starts 
 
 ### Profit and loss
 
-The page reads the number of chips under your picture. From that it knows your bet and what each round won or lost, including doubles, splits and insurance. **Profit and loss** shows this session, all sessions, and every round. Rounds where the number could not be read are counted in bets and listed as such.
+The page reads the number of chips under your picture. From that it knows your bet and what each round won or lost, including doubles, splits and insurance. **Profit and loss** shows this session, all sessions, and every round. Rounds where the number could not be read are counted in bets and listed as such. The table must be at least 520 pixels wide for this number.
 
-### Let it press the buttons
+The graph under it has two lines. **You** is what you really won or lost. **Best move every time** plays the same cards again with the best move at every step. A lucky wrong move can put your line above it for a while; only the long run counts. When the same cards are not enough to finish the round, or the best move was a split, it uses the average result of that move. Hands saved before this graph existed use the average cost of their mistakes.
 
 ### Press the iPad's buttons from here
 
@@ -78,10 +78,30 @@ Everything stays in the `data` folder on this PC, which is never added to Git:
 |---|---|
 | `rounds.jsonl` | One line per round: cards with suits, totals, result, your moves, the best moves, what each other move cost, and your bet, profit and chips. If a round is in there twice, the last line counts |
 | `pictures/` | Two pictures per round, of the table only, named after the round's `id` in `rounds.jsonl`. About 0.1 MB each; can be switched off |
+| `log-YYYY-MM-DD.jsonl` | Everything the live page noticed, one line per fact. See [the log](#the-log) |
 | `samples.jsonl` | Cards you named for it |
 | `practice.jsonl` | One line per hand from the practice table. Clearing it on the analysis page renames the old file and keeps it |
 
-`complete: false` marks a round where something was hidden or did not add up. Leave those out when training another reader.
+`complete: false` marks a round where something was hidden or did not add up. Leave those out when training another reader. `best` in a round is what it would have won in bets with the best move every time, and how that was worked out.
+
+#### The log
+
+Every line has `time`, `session` and `type`. During a hand it also has `hand`, the same id as in `rounds.jsonl`. After a split, `which` says hand 1 or 2.
+
+| `type` | What happened, with its fields |
+|---|---|
+| `session`, `setting` | The page opened (rules, deck, window size), or a choice was changed |
+| `connected`, `disconnected`, `table` | The picture started or stopped; the table was found, lost, zoomed or too small |
+| `hand`, `shuffle`, `recount` | A hand or the count started: `played`, `missed`, `running`, `count`; for `recount` also `why` |
+| `card` | A card was read: `who`, `place`, `rank`, `suit`, `from` (picture, total, badge, you), `score`, `was` |
+| `total`, `badge` | A number or word the game showed beside a hand |
+| `buttons`, `turn`, `insurance` | Which buttons were lit, whose turn it was, whether insurance was offered |
+| `advice` | `best`, and for each move its `value` and chance to `win`, `draw` and `lose`; also `bust`, `count`, `left` |
+| `move` | What you did: `move`, `best`, `right`, `cost`, and `took` in milliseconds |
+| `split`, `doubled` | You split or doubled |
+| `chips`, `result`, `paid` | The number under your picture changed; how the hand ended; its bet and profit |
+| `ipad`, `aim`, `press`, `pressing` | The Bluetooth mouse: connected, aimed, each press (`by` you or autopilot, `x`, `y`, `sent`), pressing by itself started or stopped |
+| `correction`, `trouble` | You corrected a card; something could not be saved |
 
 ### Limits
 
@@ -98,7 +118,7 @@ Beside the table you see what every move is worth, where the dealer will finish,
 
 ## Analysis
 
-Choose the iPad hands or the practice hands. It shows your result against expected and normal luck, how hands ended, results by dealer card, starting hand and card count, each kind of move with its mistakes and their cost, whether the cards look fair, and whether the deck carries over. Hover over a chart for exact figures, or open **Show the numbers** under it.
+Choose the iPad hands or the practice hands. It shows your result against expected, normal luck and the best move every time, your profit in chips by session, day, starting hand and dealer card, your bets and chips over time, how hands ended, results by dealer card, starting hand and card count, each kind of move with its mistakes and their cost, whether the cards look fair, and whether the deck carries over. Hover over a chart for exact figures, or open **Show the numbers** under it.
 
 It takes hundreds of thousands of hands before the small house edge shows through luck, so trust the expected figures more than a short run of results.
 
