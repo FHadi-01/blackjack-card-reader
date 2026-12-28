@@ -75,15 +75,15 @@ Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**
 
 | | Normal bet | Bet more when behind | Also when ahead |
 |---|---|---|---|
-| Runs that end ahead | 47% | 72% | 60% |
-| Average result | −900 | −1,050 | −1,550 |
-| Best 1 in 20 runs win at least | 26,000 | 29,000 | 59,000 |
+| Runs that end ahead | 48% | 73% | 60% |
+| Average result | −550 | −600 | −900 |
+| Best 1 in 20 runs win at least | 26,000 | 29,000 | 61,000 |
 | Worst 1 in 20 runs lose at least | 27,000 | 56,000 | 56,000 |
 | Runs that hit a limit of 50 bets | 0.2% | 18% | 24% |
 
 Each simulated run starts even.
 
-**Bet more when ahead, at about even odds** is also on until you untick it. For every 4 bets you are up since your last reset, it bets one bet more, up to 3 times your normal bet. It does this only when the house keeps no more than half a percent on the next hand, which was so in about three of every four saved hands. It bets less again as your winnings shrink. You win more in good runs, but you give your winnings back more often, and on average you lose more.
+**Bet more when ahead, at about even odds** is also on until you untick it. For every 4 bets you are up since your last reset, it bets one bet more, up to 3 times your normal bet. It does this only when the house keeps no more than half a percent on the next hand, which was so in about four of every five saved hands. It bets less again as your winnings shrink. You win more in good runs, but you give your winnings back more often, and on average you lose more.
 
 **Stop after winning or losing an amount:** fill in how many chips, or leave it empty for no limit. Both count from the moment you press **Start pressing**, and it stops after the hand that reaches one. A new bet is never more than what is left of the amount you allow it to lose, but at least 1,000. A double, a split or insurance can still take the loss past it. The limits on hands and on bets down stay in force as well: whichever comes first stops it.
 

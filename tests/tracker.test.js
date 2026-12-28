@@ -342,6 +342,18 @@ test('sorts chips by session, day, starting hand and dealer card', () => {
   assert.deepEqual(by.ups.filter((g) => g.n).map((g) => [g.key, g.n, g.profit]), [['6', 2, 0], ['10', 2, 500]]);
 });
 
+test('the arm that pays a split hand is not another card', () => {
+  const side = (l, list, sum, kind) => ({ l, cards: list.split(' ').map(card), badge: badge(sum, kind) });
+  const show = (left, right, kind, dealer, sum, down) => ({ ...picture({ mine: 'Ad', dealer, dealerTotal: sum, down }), hands: [side(400, left, 13, kind), side(520, right, 19, kind)] });
+  const run = (...steps) => { const done = [], t = T.createTracker({ badgeTotal: R.badgeTotal, finish: (s) => done.push(T.settle(s)) }); let time = 0; for (const [r, n] of steps) for (let i = 0; i < n; i++) t.push(r, (time += 160)); return done[0]; };
+  const END = { hands: [], dealer: { cards: [] }, stage: 'bet' }, open = '9s 3d 3d 7c';
+  const deal = show('Ad 2s', 'Ad 8h', 'waiting', '9s', 9, true), over = show('Ad 2s', 'Ad 8h', 'won', open, 22), arm = show('Ad 2s', 'Ad 8h ?', 'won', open, 22);
+  const r = run([deal, 6], [over, 6], [arm, 6], [END, 8]);
+  assert.deepEqual([r.hands.map((h) => h.cards), r.complete], [[['Ad', '2s'], ['Ad', '8h']], true]);
+  // A card that came before the dealer's turn is real, also when it cannot be read.
+  assert.equal(run([deal, 6], [show('Ad 2s', 'Ad 8h ?', 'waiting', '9s', 9, true), 6], [arm, 6], [END, 8]).hands[1].cards.length, 3);
+});
+
 test('the dealer takes no more cards once you have blackjack or are bust', () => {
   const dealt = (mine, total, kind, dealer) => {
     const deal = { mine, total, dealer: dealer.split(' ')[0], down: true }, end = { mine, total, kind, dealer };

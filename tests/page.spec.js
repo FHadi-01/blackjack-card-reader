@@ -22,7 +22,8 @@ test('starts on reshuffled every hand with the confirmed rules', async ({ page }
   await expect(page.getByRole('radio', { name: 'Reshuffled every hand' })).toBeChecked();
   await expect(page.locator('#r-blackjackPays')).toHaveValue('3:2');
   await expect(page.locator('#r-hitSoft17')).toHaveValue('Stands');
-  await expect(page.locator('.unsure')).toHaveCount(1);
+  await expect(page.locator('.unsure')).toHaveCount(0);
+  await expect(page.locator('#r-splitAcesOneCard option:checked')).toHaveText('As many as you want'); // what the game showed
   await expect(page.locator('#left')).toBeHidden();
 });
 

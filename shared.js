@@ -28,7 +28,7 @@
   const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const loadJson = (k) => { try { return JSON.parse(load(k)); } catch { return null; } };
   // The rules set on the calculator page apply everywhere.
-  const rules = () => ({ ...window.Blackjack.DEFAULT_RULES, ...(loadJson('blackjack-odds-v1') || {}).rules });
+  const rules = () => window.Blackjack.rulesOf(loadJson('blackjack-odds-v1'));
 
   async function api(path, body) {
     const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

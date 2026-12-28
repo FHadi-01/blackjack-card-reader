@@ -47,7 +47,7 @@
 
     const newRound = (time) => ({
       start: time, end: time, split: false, doubled: 0, slots: {}, sizes: {}, up: createVote(), tray: [],
-      kinds: {}, badges: {}, dealerTotal: createVote(), fixed: {}, faceDown: false, dealerDone: false, turned: 0, backs: 0,
+      kinds: {}, badges: {}, final: {}, dealerTotal: createVote(), fixed: {}, faceDown: false, dealerDone: false, turned: 0, backs: 0,
       legal: null, offered: '', pointer: null, asked: 0, asking: false,
     });
     const slot = (key) => round.slots[key] || (round.slots[key] = { ranks: createVote(), suits: createVote(), unclear: 0, last: null });
@@ -103,7 +103,13 @@
       if (fits.length === 1) Object.assign(blank[0], { rank: fits[0], ask: false, worked: true });
     }
     const badgeOf = (w, n) => { const v = round.badges[w] && round.badges[w][n] ? round.badges[w][n].top() : null; return v ? Number(v) : null; };
-    const handOf = (w) => { const c = cards(w); return real(c, badgeOf(w, c.length), false); };
+    // Once the dealer has turned the second card over, your hands are complete. What then lies there with the right
+    // total is all of it: a card that shows up later and cannot be read is the arm that pays you.
+    function handOf(w) {
+      const c = cards(w), seen = Object.entries(round.final[w] || {}).filter(([, n]) => n >= AGREE).map(([n]) => Number(n)), n = Math.max(0, ...seen);
+      const list = n && c.slice(n).every((x) => !x.rank) ? c.slice(0, n) : c;
+      return real(list, badgeOf(w, list.length), false);
+    }
 
     function upCard(dealer) {
       if (dealer[0] && dealer[0].rank && !(dealer[0].worked && round.up.top())) return { rank: dealer[0].rank, value: value(dealer[0].rank), from: 'card' };
@@ -226,6 +232,10 @@
         if (t) {
           const at = round.badges[w] || (round.badges[w] = {});
           (at[hand.cards.length] || (at[hand.cards.length] = createVote())).add(t);
+        }
+        if (round.dealerDone && t && hand.cards.every((c) => c.state === 'read') && total(hand.cards.map((c) => c.rank)) === t) {
+          const f = round.final[w] || (round.final[w] = {}), n = hand.cards.length;
+          f[n] = (f[n] || 0) + 1;
         }
         if (b && b.kind !== 'waiting') (round.kinds[w] || (round.kinds[w] = createVote())).add(b.kind);
       });

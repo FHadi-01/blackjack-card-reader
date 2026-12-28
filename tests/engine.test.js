@@ -99,6 +99,9 @@ test('double and split follow the rules', () => {
   assert.ok('double' in ask([5, 4], 6, { rules: { doubleOn: '9-11' } }).moves);
   assert.ok(!('double' in ask([5, 6], 6, { fromSplit: true, rules: { doubleAfterSplit: false } }).moves));
   assert.deepEqual(Object.keys(ask([1, 5], 6, { fromSplit: true }).moves), ['stand'], 'split ace gets one card');
+  // The game lets you play on. An old saved default does not hide that, your own choice does.
+  assert.deepEqual([B.rulesOf(), B.rulesOf({ rules: { splitAcesOneCard: true, blackjackPays: 1 } }), B.rulesOf({ rules: { splitAcesOneCard: true }, confirmed: { splitAcesOneCard: true } })].map((r) => [r.splitAcesOneCard, r.blackjackPays]), [[false, 1.5], [false, 1], [true, 1.5]]);
+  assert.equal(ask([1, 2], 9, { fromSplit: true, rules: B.rulesOf() }).best, 'hit');
   assert.ok('hit' in ask([1, 5], 6, { fromSplit: true, rules: { splitAcesOneCard: false } }).moves);
 });
 

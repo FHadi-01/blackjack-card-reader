@@ -28,6 +28,14 @@
     splitAcesOneCard: true,
   };
 
+  // What the game itself showed: after a split of aces it lights Hit and Double, and rightly leaves Split dark.
+  const GAME_RULES = { splitAcesOneCard: false };
+  // The rules to use. A saved rule nobody confirmed was only the old default, so what the game showed goes first.
+  const rulesOf = (saved) => {
+    const { rules = {}, confirmed = {} } = saved || {}, shown = Object.fromEntries(Object.entries(GAME_RULES).filter(([id]) => !confirmed[id]));
+    return { ...DEFAULT_RULES, ...rules, ...shown };
+  };
+
   const best = (hard, ace) => (ace && hard + 10 <= 21 ? hard + 10 : hard);
 
   // Every way the dealer's hand can finish, grouped by which cards were drawn.
@@ -414,7 +422,7 @@
     return { total, soft: total !== hard, stand, moves, best: top, locked };
   }
 
-  const api = { evaluate, createSolver, DEFAULT_RULES, MIN_CARDS, POW, handTotal: best };
+  const api = { evaluate, createSolver, DEFAULT_RULES, rulesOf, MIN_CARDS, POW, handTotal: best };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Blackjack = api;
 })(typeof self !== 'undefined' ? self : this);

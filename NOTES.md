@@ -58,7 +58,7 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **Tested on the real iPad (2026-12-27):** pairing, pointing, and taps on the Chat and Dealer tabs. Five hands in a row by itself on a pretend iPad with a picture 0.9 seconds late.
 - **Five whole hands by itself on the real iPad (2026-12-27, 11:03 to 11:05 UTC):** No to insurance (pressed once), 1,000-chip bets, Deal, Hit and Stand. Three wins, one blackjack, one draw: 51,000 to 55,500 chips. It stopped by itself at the limit of 5. The Star Tournament panel was showing.
 - **Over 100 hands by itself on the real iPad (2026-12-27):** 8 doubles, 4 splits (aces, eights, twos, sevens) and No to 10 insurance questions, each pressed once. All 144 moves in the log were the best ones. Bets of 5,000, 7,000 and 8,000 chips were taken as meant.
-- **Split aces:** each ace got one card. With ace and 10 the game still lit Stand, Hit and Double, and Stand was pressed.
+- **Split aces (corrected 2026-12-28):** you may play on. In all 4 split-ace hands that were not 21 yet the game lit Stand, Hit and Double, and left Split dark. Until then the app assumed one card each and stood, which cost 0.4 to 0.5 of a bet on a low hand. Pressing Hit there has not been seen yet. With this rule the house edge of a fresh deck is 0.27%, not 0.46%. `TEST_RESULTS.md` still tests the engine with the old default.
 - **Not tested on the real iPad:** Yes to insurance. It is right only when more than 1 in 3 unseen cards are worth ten; the most seen so far was 32.4%. It is tested through the whole page on a pretend iPad, with 30 small cards gone. Yes is in the same place as Hit, which works.
 
 ## The look (2026-12-26)
@@ -93,6 +93,7 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **Two extra "?" cards** after the dealer's four: the dealer's pale sleeve was read as a second row. A second row hides the suits of the first, so it only counts when those are hidden.
 - **A black jack taken for a face-down card (fixed 2026-12-28):** J♣ and J♠ have so much red near the top that the dealer's second card looked like a back and went missing (5 hands of 373). A card whose corner can be read is face up: on 604 saved pictures those jacks score 0.94 or more, real backs at most 0.54.
 - **The red cut card** is a thin red line in the shoe, and is laid beside the discard tray when it comes up. That is far from every place the reader looks at for cards. It means the deck ends after this hand.
+- **A "?" card in a finished split hand (fixed 2026-12-28):** the arm that pays the hand. Once the dealer has turned over and your cards make the total shown, a later card that cannot be read is left out.
 - **Two extra "?" cards after your blackjack or bust (fixed 2026-12-28):** the arm that clears the table was counted as two cards "not seen". The dealer never draws then (checked on 333 saved hands: 70 of the 74 such hands show exactly two dealer cards, the other 4 were this mistake), so unreadable cards after the second are left out.
 - **"Dealer's turn" while Stand and Hit were lit (fixed 2026-12-27):** the dealer's arm covered the face-down card in one picture, and that ended your turn for the rest of the hand. Now a second dealer card or a total of 17 or more must be read in three pictures, and lit Stand and Hit buttons prove it is your turn until a result shows.
 - **Chips:** the number under the player's picture gives the bet and the profit of each round. It was read right in all 19 screenshots, at window sizes from 650 to 1300 pixels.
@@ -110,7 +111,6 @@ It tests:
 
 - Does the deck really carry over between hands? The discard pile says so; the cards have not confirmed it yet.
 - A tap on a chip and then on the circle places that chip once (seen with the 1,000 chip on 2026-12-27). Bets made of several chips are not confirmed yet.
-- Do split aces get only one card each?
 - What do these look like: split aces, the betting screen with chips down and Deal lit, a hand of six or more cards, and a dealer with five or more? The live reader has not been tested on them.
 
 ## Check of 180 rounds, and what came out of it (2026-12-27)

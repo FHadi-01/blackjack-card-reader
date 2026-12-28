@@ -16,13 +16,13 @@
     { id: 'doubleAfterSplit', label: 'Double after a split', options: [[true, 'Allowed'], [false, 'Not allowed']] },
     { id: 'splitOn', label: 'Split', options: [['value', 'Any two cards of equal value (K + Q)'], ['rank', 'Matching cards only (K + K)'], ['none', 'Never']] },
     { id: 'maxHands', label: 'Hands you can split into (aces split once)', options: [[2, '2 (split once)'], [3, '3'], [4, '4']] },
-    { id: 'splitAcesOneCard', label: 'Cards dealt to each split ace', options: [[true, 'One card, then your turn ends'], [false, 'As many as you want']], unsure: true },
+    { id: 'splitAcesOneCard', label: 'Cards dealt to each split ace', options: [[true, 'One card, then your turn ends'], [false, 'As many as you want']] },
     { id: 'dealerPeeks', label: 'Dealer checks for blackjack before you play', options: [[true, 'Yes'], [false, 'No: a dealer blackjack also takes doubles and splits']] },
   ];
 
   const newHand = () => ({ hands: [[]], active: 0, dealer: [], others: [], target: 'me' });
   let state = { mode: 'fresh', seen: [], ...newHand() };
-  let rules = { ...B.DEFAULT_RULES };
+  let rules = B.rulesOf();
   let confirmed = {};
   let history = [];
 
@@ -30,7 +30,7 @@
     const saved = JSON.parse(localStorage.getItem(STORE));
     if (saved) {
       state = { ...state, ...saved.state };
-      rules = { ...rules, ...saved.rules };
+      rules = B.rulesOf(saved);
       confirmed = saved.confirmed || {};
     }
   } catch { /* no saved session */ }
