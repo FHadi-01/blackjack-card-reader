@@ -246,6 +246,23 @@ test('says so when the reset did not work', async ({ page }) => {
   await expect(page.locator('#reset-status')).toContainText('Could not reset: disk full');
 });
 
+test('says when the page runs old code, and reloads on request', async ({ page }) => {
+  let extra = '', asked = 0;
+  await page.route('**/charts.js', async (route) => { asked++; const r = await route.fetch(); await route.fulfill({ response: r, body: `${await r.text()}${extra}` }); });
+  await open(page);
+  const look = async () => { const n = asked; await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await expect.poll(() => asked).toBeGreaterThan(n); await page.waitForTimeout(300); };
+  await expect.poll(() => asked).toBeGreaterThan(1); // once as a script, once to compare
+  await look(); await look();
+  await expect(page.locator('#newer')).toBeHidden();
+  extra = '\n// changed';
+  await look(); await expect(page.locator('#newer')).toBeHidden(); // perhaps still being written
+  await look(); await expect(page.locator('#newer')).toContainText('There is a newer version of this page');
+  await page.getByRole('button', { name: 'Reload now' }).click();
+  await expect(page.getByRole('button', { name: 'Choose the iPad window' })).toBeVisible();
+  await look(); await look();
+  await expect(page.locator('#newer')).toBeHidden();
+});
+
 test('ahead at about even odds, the next bet is higher until you untick it', async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('ipad-bet', '1000'); localStorage.setItem('ipad-net', '5000'); });
   await open(page);

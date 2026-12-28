@@ -470,7 +470,7 @@ test('a ticked box stays ticked, and a window that does not answer is left to yo
 });
 
 test('bets more when behind, within every limit', async () => {
-  assert.deepEqual([0, 1999, 2000, 4000, 80000, -9000].map((d) => P.raised(1000, d)), [1000, 1000, 2000, 3000, 10000, 1000]);
+  assert.deepEqual([0, 1999, 2000, 4000, 80000, -9000].map((d) => P.raised(1000, d)), [1000, 1000, 2000, 3000, 3000, 1000]); // at most 3 normal bets
   assert.deepEqual([P.raised(7000, 14000), P.raised(7000, 13000)], [10000, 7000]);
   const plain = rehearsal({ seed: 9 }); await plain.tick(); plain.presser.start(plain.now(), { hands: 200, loss: 20, bet: 1000 }); await plain.run(40000);
   assert.deepEqual([...new Set(plain.bets)], [1000]);
@@ -545,6 +545,8 @@ test('the chips tell what a hand that went out of sight paid', async () => {
   r = await start(); r.presser.finished(lost); r.presser.paid(3, 4000); r.presser.finished(next); assert.equal(r.presser.net, 7000);
   // Far more than that hand could pay is a purchase, not a win.
   r = await start(); r.presser.finished(lost); r.presser.finished({ ...next, balance: 169500 }); assert.equal(r.presser.net, 3000);
+  // The game filled the chips up to 50,000 by itself. No hand of 2,000 pays 44,500 or 9,500.
+  for (const more of [44500, 9500]) { r = await start(); r.presser.finished(lost); r.presser.finished({ ...next, balance: 65500 + more }); assert.equal(r.presser.net, 3000); }
   // So are chips from the buy-in window.
   r = await start(); r.presser.finished(lost); r.presser.step({ ...r.now(), buyIn: { ticked: true } }, 1e6); r.presser.finished(next); assert.equal(r.presser.net, 3000);
 });
@@ -573,7 +575,7 @@ test('stops after winning or losing the chips you chose, counted from Start', as
 test('stopping and starting again does not forget how far you are behind', async () => {
   const r = rehearsal(); await r.tick(); r.presser.net = -6000;
   const go = async () => { r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000, more: true }); await r.run(); };
-  await go(); assert.equal(r.bets[0], 4000);
+  await go(); assert.equal(r.bets[0], 3000);
   const down = -r.presser.net; assert.notEqual(down, 6000);
   await go(); assert.equal(r.bets[1], P.raised(1000, down));
   // A hand you played yourself counts too, and a payment that showed later is put right once.

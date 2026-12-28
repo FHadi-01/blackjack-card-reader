@@ -19,7 +19,8 @@
   const REACT = 4500; // how long after a move the same cards are taken for a late picture, not for a new turn
   const SHORT = 15000; // how long to wait for the buy-in window when there are too few chips for a bet
   const STEP = 2; // with "bet more when behind": one extra bet for every so many bets you are down
-  const AHEAD = { step: 4, times: 3 }; // with "bet more when ahead": one extra bet for every 4 bets you are up, at most 3 normal bets. As steep as when behind, most runs lost their winnings again
+  const AHEAD = 4; // with "bet more when ahead": the same for every 4 bets you are up. As steep as when behind, most runs lost their winnings again
+  const TIMES = 3; // a raised bet is never more than this many normal bets
   const EVEN = -0.005; // the odds count as about even while the house keeps no more than half a percent
   const CHIPS = [5000, 3000, 2000, 1500, 1000]; // the chips the game offers
 
@@ -33,10 +34,10 @@
 
   /*
    * What to bet when you want to win a loss back sooner: one bet more for every STEP bets you are down
-   * since the last reset, never above the table's most. Back at the normal bet as soon as the loss is smaller than that.
+   * since the last reset, at most TIMES normal bets and never above the table's most. Back at the normal bet as soon as the loss is smaller than that.
    * It does not change the odds: the house keeps its edge on every chip, so on average this loses more.
    */
-  const raised = (base, down, most = 10000) => Math.min(Math.max(base, most), base * (1 + Math.max(0, Math.floor(down / (base * STEP)))));
+  const raised = (base, down, most = 10000) => Math.min(Math.max(base, most), base * Math.min(TIMES, 1 + Math.max(0, Math.floor(down / (base * STEP)))));
 
   /*
    * The next bet. net: chips won since the last reset. behind: bet more when down. ahead: bet more when up too, in smaller
@@ -45,7 +46,7 @@
   function nextBet(base, { net = 0, edge = null, behind = false, ahead = false } = {}) {
     if (net < 0) return behind ? raised(base, -net) : base;
     if (!ahead || typeof edge !== 'number' || edge < EVEN) return base;
-    return Math.min(Math.max(base, 10000), base * Math.min(AHEAD.times, 1 + Math.floor(net / (base * AHEAD.step))));
+    return Math.min(Math.max(base, 10000), base * Math.min(TIMES, 1 + Math.floor(net / (base * AHEAD))));
   }
 
   function createPresser({ createAutopilot, advise, press, settings = {} }) {
@@ -87,7 +88,7 @@
     function catchUp(chips) {
       if (!unclear.size || ledger === null || typeof chips !== 'number') return;
       const ids = [...unclear.keys()], last = ids.at(-1), most = 8 * [...unclear.values()].reduce((a, b) => a + b, 0), all = chips - ledger;
-      if (Math.abs(all) > most) return; // more than these hands could win or lose: a gift or a purchase
+      if (Math.abs(all) > most || (ids.length === 1 && all % (unclear.get(last) / 2))) return; // not what these hands could win or lose: a gift, a purchase or a silent refill
       const change = all - ids.reduce((a, id) => a + (counted.get(id) || 0), 0);
       net += change; counted.set(last, (counted.get(last) || 0) + change);
       if (pilot.on && first !== null && last >= first) run += change;

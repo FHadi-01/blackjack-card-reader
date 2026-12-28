@@ -774,6 +774,25 @@
     drawStats(); drawMoney(); drawForget();
   }).catch((e) => { trouble = `Could not load earlier hands: ${e.message}. Start the page with “Start live reader”.`; showStatus(); });
   setTimeout(() => { edgeWith([]); drawCount(); }, 400); // slow, so after the page is on screen
+
+  // An open page keeps running the code it was loaded with. Compare it with the files now and then, and say when they
+  // changed. The same new files must be there twice, so a file that is just being written does not count.
+  const own = ['/', ...[...document.querySelectorAll('script[src], link[rel=stylesheet]')].map((x) => x.getAttribute('src') || x.getAttribute('href'))];
+  const readOwn = async () => (await Promise.all(own.map(async (f) => { const r = await fetch(f, { cache: 'no-store' }); if (!r.ok) throw new Error(f); return r.text(); }))).join('\n');
+  let loaded = null, newer = null;
+  async function checkOwn() {
+    if (!$('newer').hidden) return;
+    const text = await readOwn().catch(() => null); // the reader window may be closed
+    if (text === null) return;
+    if (loaded === null) loaded = text;
+    else if (text !== loaded && text === newer) { $('newer').hidden = false; note('newer'); }
+    newer = text;
+  }
+  $('newer-go').addEventListener('click', () => location.reload());
+  checkOwn();
+  setInterval(checkOwn, 60000);
+  window.addEventListener('focus', checkOwn);
+
   const timer = new Worker('tick.js');
   timer.onmessage = () => { try { if (stream) tick(); } finally { timer.postMessage(0); } };
 })();
