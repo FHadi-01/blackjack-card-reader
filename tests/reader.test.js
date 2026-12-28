@@ -260,6 +260,14 @@ test('reads all the dealer’s cards, also the fifth and sixth', () => {
   assert.deepEqual(t.hands.map((h) => h.cards.map((c) => c.rank + c.suit)), [['4c', '5h', '6h']]);
 });
 
+test('finds the chips a little higher or lower too, and never takes a cut-off number for a smaller one', () => {
+  for (const name of ['balances', 'balances-small']) for (const { text, view } of balances(name)) for (const dy of [-7, -5, -3, -1.5, 1.5, 3, 5, 9, 13]) {
+    const moved = { grid: (x, y, w, h, s) => view.grid(x, y + dy, w, h, s), pixel: (x, y) => view.pixel(x, y + dy) }, got = R.balanceValue(R.readBalance(moved, MODEL));
+    if (Math.abs(dy) > 7) assert.ok(got === null || got === Number(text), `${name} ${text} moved by ${dy}: ${got}`);
+    else assert.equal(got, Number(text), `${name} ${text} moved by ${dy}`);
+  }
+});
+
 test('reads all of 10/20, the widest total', () => {
   const img = shot('ten-twenty'), at = R.locate(img);
   for (const off of [-2, -1, 0, 1, 2]) {

@@ -421,13 +421,24 @@
 
   // The number under the player's picture. It is centred, with a chip sign in front that is not part of it.
   const PURSE = { x: 390, y: 880, w: 220, h: 27, middle: 1000, sign: 18, digit: 11.5, least: 0.52 }; // least: below this size digits look alike
+  // The number can lie a little higher or lower than expected, depending on the size of the window.
   function readBalance(v, model) {
-    const { x: X, y: Y, w: W, h: H } = PURSE, g = v.grid(X, Y, W, H, 1), lows = new Float32Array(W * H);
+    let best = null;
+    for (const dy of [0, -3, 3, -6]) {
+      const b = balanceAt(v, model, PURSE.y + dy);
+      if (b && (!best || b.text.length > best.text.length || (b.text.length === best.text.length && b.score > best.score))) best = b;
+      if (best && best.score > 0.85) break;
+    }
+    return best;
+  }
+  function balanceAt(v, model, Y) {
+    const { x: X, w: W, h: H } = PURSE, g = v.grid(X, Y, W, H, 1), lows = new Float32Array(W * H);
     for (let i = 0; i < lows.length; i++) lows[i] = Math.min(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]);
     const order = Float32Array.from(lows).sort(), floor = order[order.length >> 1], peak = order[Math.floor(order.length * 0.985)];
     if (peak < 150 || peak - floor < 70) return null;
     const white = new Uint8Array(W * H), stack = [];
     let parts = [];
+    const cut = []; // cut off by the top or bottom of the area
     for (let i = 0; i < lows.length; i++) white[i] = lows[i] > floor + (peak - floor) * 0.56 ? 1 : 0;
     for (let s = 0; s < white.length; s++) {
       if (white[s] !== 1) continue;
@@ -442,8 +453,11 @@
         }
       }
       if (yb - ya >= 11 && yb - ya <= 18 && ya > 0 && yb < H - 1 && xa > 0 && xb < W - 1) parts.push({ xa, xb, ya, yb });
+      else if ((ya === 0) !== (yb === H - 1) && xb - xa >= 4) cut.push({ ya, yb });
     }
     if (!parts.length) return null;
+    // A digit that is cut off would be left out: 30 000 was once read as 0.
+    if (cut.some((c) => Math.min(c.yb, parts[0].yb) - Math.max(c.ya, parts[0].ya) > 6)) return null;
     const right = Math.max(...parts.map((p) => p.xb)), first = PURSE.middle - 2 * X - right + PURSE.sign;
     parts = parts.filter((p) => (p.xa + p.xb) / 2 > first).sort((a, b) => a.xa - b.xa);
     if (!parts.length || parts[0].xa - first > 13) return null; // the first digit is missing
