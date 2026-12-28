@@ -118,6 +118,7 @@
 
     // ---------- playing ----------
 
+    const amount = (k) => Math.max(0, Math.round(Number($(`ipad-${k}`).value)) || 0); // empty: no such limit
     async function toggle() {
       if (presser.on || starting) { starting = null; broke = ''; presser.stop('Stopped by you.'); step(Date.now()); return draw(); }
       const mine = starting = {};
@@ -126,14 +127,14 @@
       try { await rest(); } catch (e) { if (starting !== mine) return; starting = null; note = `Could not start: ${e.message}`; return draw(); }
       if (starting !== mine) return; // stopped while the pointer was still on its way
       starting = null;
-      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked, more: $('ipad-more').checked, ahead: $('ipad-ahead').checked });
+      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked, more: $('ipad-more').checked, ahead: $('ipad-ahead').checked, win: amount('win'), lose: amount('lose') });
       step(Date.now()); draw();
     }
     function step(time) {
       const was = presser.on;
       tapper.see({ ...picture(), reading: look().reading, time });
       now = presser.step(facts(), time);
-      if (now.on !== running) { running = now.on; log('pressing', running ? { on: true, hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value) } : { on: false, why: now.why, rounds: now.tally.rounds, net: now.tally.net }); }
+      if (now.on !== running) { running = now.on; log('pressing', running ? { on: true, hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), win: amount('win'), lose: amount('lose') } : { on: false, why: now.why, rounds: now.tally.rounds, net: now.tally.net }); }
       if (now.on) broke = ''; else if (was) broke = (now.rules.find((r) => !r.ok && r.stop === now.why) || {}).id || '';
       const key = JSON.stringify([message(), now.on, now.ready, now.rules, link, presser.net, look().wager, look().edge]);
       if (key !== shown) { shown = key; draw(); }
@@ -174,9 +175,10 @@
       $('ipad-aim').disabled = on || link.state !== 'connected';
       $('ipad-go').textContent = on ? 'Stop (Esc)' : 'Start pressing';
       $('ipad-go').disabled = !on && (!now || !now.ready);
-      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = $('ipad-ahead').disabled = $('ipad-deck').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
+      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = $('ipad-ahead').disabled = $('ipad-win').disabled = $('ipad-lose').disabled = $('ipad-deck').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
       const down = -presser.net, chips = (n) => Math.round(n).toLocaleString('en-US'), normal = $('ipad-follow').checked ? look().wager : Number($('ipad-bet').value);
-      $('ipad-behind').textContent = `Since your last reset you are ${down ? `${down > 0 ? 'down' : 'up'} ${chips(Math.abs(down))} chips` : 'even'}.${normal ? ` Next automatic bet: ${chips(P.nextBet(normal, { net: presser.net, edge: look().edge, behind: $('ipad-more').checked, ahead: $('ipad-ahead').checked }))}, or less if you have fewer chips.` : ''}`;
+      const bet = normal && P.nextBet(normal, { net: presser.net, edge: look().edge, behind: $('ipad-more').checked, ahead: $('ipad-ahead').checked });
+      $('ipad-behind').textContent = `Since your last reset you are ${down ? `${down > 0 ? 'down' : 'up'} ${chips(Math.abs(down))} chips` : 'even'}.${normal ? ` Next automatic bet: ${chips(presser.on ? presser.within(bet) : amount('lose') ? Math.min(bet, Math.max(1000, Math.floor(amount('lose') / 500) * 500)) : bet)}, or less if you have fewer chips.` : ''}${presser.on ? ` Since you pressed Start: ${sign(presser.run, 0)} chips.` : ''}`;
       $('ipad-checks').replaceChildren(C.checks(now ? now.rules : []));
       $('view').classList.toggle('aiming', !!aiming && !aiming.check);
       $('view').classList.toggle('tappable', !!aim && !aiming && !on && tick.checked && link.state === 'connected' && picture().live);
@@ -209,6 +211,11 @@
     $('ipad-deck').checked = load('ipad-deck') !== 'no';
     $('ipad-deck').addEventListener('change', (e) => store('ipad-deck', e.target.checked ? 'yes' : 'no'));
     for (const k of ['hands', 'loss']) { const s = $(`ipad-${k}`), v = load(`ipad-${k}`); if (v && [...s.options].some((o) => o.value === v)) s.value = v; s.addEventListener('change', () => store(`ipad-${k}`, s.value)); }
+    for (const k of ['win', 'lose']) {
+      const input = $(`ipad-${k}`);
+      input.value = Number(load(`ipad-${k}`)) > 0 ? load(`ipad-${k}`) : '';
+      input.addEventListener('change', () => { input.value = amount(k) ? String(Math.max(500, amount(k))) : ''; store(`ipad-${k}`, input.value); draw(); });
+    }
     $('ipad-link').addEventListener('click', () => { const on = !joined(); store('ipad-on', on ? 'yes' : 'no'); ask({ do: on ? 'start' : 'stop' }); });
     $('ipad-aim').addEventListener('click', () => { if (aiming) { aiming = null; draw(); } else startAim(!aim); });
     $('ipad-go').addEventListener('click', toggle);

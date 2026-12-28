@@ -102,8 +102,8 @@ button.card.unknown { background: #f2b63c; color: #1d1503; }
 .edit-hand .field { display: grid; gap: 5px; }
 .edit-hand .field label { color: var(--soft); font-size: .95rem; }
 .edit-hand input:not([type=checkbox]), .edit-hand select { width: 100%; min-height: 44px; }
-.edit-hand input:not([type=checkbox]), #ipad-bet { min-height: 44px; padding: 9px 12px; border: 1px solid transparent; border-radius: 10px; background: var(--raised); color: var(--fg); font: inherit; font-weight: 500; }
-#ipad-bet { width: 7.5em; margin-inline: 6px; }
+.edit-hand input:not([type=checkbox]), :is(#ipad-bet, #ipad-win, #ipad-lose) { min-height: 44px; padding: 9px 12px; border: 1px solid transparent; border-radius: 10px; background: var(--raised); color: var(--fg); font: inherit; font-weight: 500; }
+:is(#ipad-bet, #ipad-win, #ipad-lose) { width: 7.5em; margin-inline: 6px; }
 .edit-hand .actions { display: flex; gap: 10px; }
 .edit-hand .actions .primary { margin-left: 0; }
 .edit-hand .status { grid-column: 1 / -1; }

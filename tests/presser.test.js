@@ -502,6 +502,27 @@ test('bets more when ahead, only at about even odds and within its limits', asyn
   }
 });
 
+test('stops after winning or losing the chips you chose, counted from Start', async () => {
+  const start = async (more, net = 0) => { const r = rehearsal(); await r.tick(); r.presser.net = net; r.presser.start(r.now(), { hands: 50, loss: 50, bet: 1000, ...more }); return r; };
+  const pay = (r, n, profit) => r.presser.finished({ start: n, hands: [{ net: Math.sign(profit) }], profit });
+  let r = await start({ win: 3000, lose: 2000 }, 40000); // what was won before Start does not count
+  pay(r, 1, 1000); pay(r, 2, 1500); assert.equal(r.presser.on, true);
+  pay(r, 3, 1000); assert.equal(r.presser.on, false); assert.equal(r.presser.run, 3500);
+  assert.equal((await r.tick()).why, 'Won 3,500 chips. Your limit was 3,000.');
+  r = await start({ win: 3000, lose: 2000 });
+  pay(r, 1, -1000); assert.equal(r.presser.on, true); pay(r, 2, -1000);
+  assert.equal((await r.tick()).why, 'Lost 2,000 chips. Your limit was 2,000.');
+  // The chips showed later that a hand cost more. A hand from before Start changes nothing.
+  r = await start({ lose: 2000 }); pay(r, 5, -1000); r.presser.paid(5, -2000); assert.equal(r.presser.on, false);
+  r = await start({ lose: 2000 }); r.presser.stop('x'); pay(r, 4, -1000); r.presser.start(r.now(), { hands: 50, loss: 50, lose: 2000 }); r.presser.paid(4, -9000); assert.deepEqual([r.presser.on, r.presser.run], [true, 0]);
+  // Empty means no limit.
+  r = await start({}); for (let n = 1; n < 9; n++) pay(r, n, 5000); assert.equal(r.presser.on, true);
+  // A raised bet never risks more than what is left of the limit.
+  r = await start({ more: true, lose: 3000 }, -20000); assert.equal(r.presser.within(10000), 3000);
+  pay(r, 1, -1500); assert.deepEqual([r.presser.within(10000), r.presser.within(1000)], [1500, 1000]);
+  r = await start({ more: true, lose: 3000 }, -20000); await r.run(); assert.equal(r.bets[0], 3000);
+});
+
 test('stopping and starting again does not forget how far you are behind', async () => {
   const r = rehearsal(); await r.tick(); r.presser.net = -6000;
   const go = async () => { r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000, more: true }); await r.run(); };

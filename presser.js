@@ -52,6 +52,7 @@
     const pilot = createAutopilot({ advise, settings: { think: 700, agree: 4, patience: 5000, tries: 2, ...settings } });
     let insurance = null;
     let broken = {}, blind = null, busy = false, bets = {}, made = null, why = '', did = '', last = null, wait = '', settling = null, advised = false, placed = null, tapped = false;
+    let run = 0, first = null, goal = null, floor = null; // run: chips won since Start. first: the first hand of this run. goal and floor: stop after winning or losing this many chips, or null
     let raise = false, risk = false, net = 0, base = null, buy = null, broke = null; const counted = new Map(); // net: chips won since the last reset, also over several runs. counted: what each hand added to it. base: the normal bet of this hand. buy: the buy-in window that is being answered
 
     const rules = (now) => [
@@ -76,6 +77,13 @@
       }
       wait = state && state.asking ? 'Reading the insurance choice.' : '';
       return view && (reading.stage === 'play' ? view : { ...view, turn: false });
+    }
+
+    // Never bet more than what is left of the chips you allow it to lose.
+    const within = (amount) => (floor === null || !amount ? amount : Math.min(amount, Math.max(1000, Math.floor((floor + Math.min(0, run)) / 500) * 500)));
+    function limits() {
+      if (goal !== null && run >= goal) stop(`Won ${run.toLocaleString('en-US')} chips. Your limit was ${goal.toLocaleString('en-US')}.`);
+      else if (floor !== null && -run >= floor) stop(`Lost ${(-run).toLocaleString('en-US')} chips. Your limit was ${floor.toLocaleString('en-US')}.`);
     }
 
     function stop(reason) { if (pilot.on) pilot.stop(reason); why = reason; }
@@ -121,7 +129,7 @@
           wait = 'Not enough chips for a bet. Waiting for the game to offer new ones.'; pilot.again(); return;
         }
         broke = null;
-        let amount = normal && nextBet(normal, { net, edge, behind: raise, ahead: risk });
+        let amount = within(normal && nextBet(normal, { net, edge, behind: raise, ahead: risk }));
         if (amount && known && !lit.stand) amount = Math.min(amount, Math.max(1000, Math.floor(chips / 500) * 500)); // never more than there is
         if (!amount) { wait = 'Working out the next bet.'; pilot.again(); return; }
         // Repeat may stay enabled from the previous hand even when the felt is empty.
@@ -249,12 +257,12 @@
 
     return {
       step, stop,
-      start(now, { hands, loss, bet, follow = false, more = false, ahead = false }) { // follow: bet what is advised for each hand. more: bet more when behind. ahead: also when ahead, at about even odds
+      start(now, { hands, loss, bet, follow = false, more = false, ahead = false, win = 0, lose = 0 }) { // win, lose: stop after so many chips since this start, 0 for no such limit. follow: bet what is advised for each hand. more: bet more when behind. ahead: also when ahead, at about even odds
         const bad = rules(now).find((r) => !r.ok);
         if (bad) { why = bad.stop; return false; }
         pilot.set.maxRounds = Math.max(1, Math.min(MOST.hands, Math.round(hands) || 25));
         pilot.set.stopLoss = Math.max(1, Math.min(MOST.loss, Math.round(loss) || 10));
-        pilot.set.betAmount = Math.max(1000, Math.min(10000, Math.round(Number(bet) / 500) * 500 || 1000)); advised = !!follow; raise = !!more; risk = !!ahead; base = null; buy = null; broke = null;
+        pilot.set.betAmount = Math.max(1000, Math.min(10000, Math.round(Number(bet) / 500) * 500 || 1000)); advised = !!follow; raise = !!more; risk = !!ahead; run = 0; first = null; goal = win > 0 ? win : null; floor = lose > 0 ? lose : null; base = null; buy = null; broke = null;
         insurance = null; broken = {}; blind = null; bets = {}; made = null; why = ''; did = ''; settling = null; placed = null; tapped = false;
         pilot.start();
         return true;
@@ -267,16 +275,22 @@
         net += paid;
         if (record.start !== undefined) { counted.set(record.start, paid); if (counted.size > 20) counted.delete(counted.keys().next().value); }
         if (!pilot.on) return;
+        run += paid; if (first === null && record.start !== undefined) first = record.start;
         // The chips tell what was really bet. A tap that did not count must not be repeated all evening.
         if (placed && typeof record.bet === 'number' && record.bet !== placed) stop(`I meant to bet ${placed.toLocaleString('en-US')} chips, but the game took ${record.bet.toLocaleString('en-US')}. Please check the chip buttons.`);
         // A raised bet counts as several, so raising never stretches your loss limit.
         pilot.finished(placed && base ? (won * placed) / base : won);
+        if (pilot.on) limits();
       },
       // The chips showed later what a hand really paid.
       paid(start, profit) {
         if (typeof profit !== 'number' || !counted.has(start)) return;
-        net += profit - counted.get(start); counted.set(start, profit);
+        const change = profit - counted.get(start);
+        net += change; counted.set(start, profit);
+        if (pilot.on && first !== null && start >= first) { run += change; limits(); }
       },
+      within,
+      get run() { return run; },
       get net() { return net; },
       set net(chips) { net = chips; counted.clear(); },
       get rounds() { return pilot.on ? pilot.tally.rounds : 0; },

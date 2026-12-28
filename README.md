@@ -85,6 +85,8 @@ Each simulated run starts even.
 
 **Bet more when ahead, at about even odds** is also on until you untick it. For every 4 bets you are up since your last reset, it bets one bet more, up to 3 times your normal bet. It does this only when the house keeps no more than half a percent on the next hand, which was so in about three of every four saved hands. It bets less again as your winnings shrink. You win more in good runs, but you give your winnings back more often, and on average you lose more.
 
+**Stop after winning or losing an amount:** fill in how many chips, or leave it empty for no limit. Both count from the moment you press **Start pressing**, and it stops after the hand that reaches one. A new bet is never more than what is left of the amount you allow it to lose, but at least 1,000. A double, a split or insurance can still take the loss past it. The limits on hands and on bets down stay in force as well: whichever comes first stops it.
+
 **Stop when the deck is finished** is on until you untick it. When the discard tray is emptied, the autopilot places no new bet and stops. **Cards played** then lists every card of that deck, so you can compare it with your own count. The dealer shuffles with about 75 of the 312 cards left, so those never come. The count is kept when you reload the page.
 
 **Reset every statistic**, under the picture, stops the autopilot and puts hands, profit, the card count and how far you are behind back to zero. The old lists stay in the data folder under another name; the table pictures are deleted.

@@ -255,6 +255,12 @@ test('ahead at about even odds, the next bet is higher until you untick it', asy
   }, [{ alone: true, ...table('', 0, '', { tray: 0.9 }), stage: 'bet', buttons: { stand: false, hit: false, split: false, double: false } }, 16]);
   await page.locator('#ipad summary').click();
   await expect(page.locator('#ipad-behind')).toContainText('you are up 5,000 chips. Next automatic bet: 2,000');
+  // A bet stays within what it may lose. Both amounts are kept.
+  await page.locator('#ipad-lose').fill('1500'); await page.locator('#ipad-lose').blur();
+  await expect(page.locator('#ipad-behind')).toContainText('Next automatic bet: 1,500');
+  await page.locator('#ipad-win').fill('-5'); await page.locator('#ipad-win').blur();
+  await expect(page.locator('#ipad-win')).toHaveValue('');
+  expect(await page.evaluate(() => localStorage.getItem('ipad-lose'))).toBe('1500');
   await page.locator('#ipad-ahead').uncheck();
   await expect(page.locator('#ipad-behind')).toContainText('Next automatic bet: 1,000');
 });
