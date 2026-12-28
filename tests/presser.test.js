@@ -517,6 +517,19 @@ test('waits up to 10 seconds for a table that is out of sight, then goes on with
     assert.deepEqual(r.pressed, plain, `gone from ${from}`);
   }
   assert.match((await play(3000, 11000)).s.why, /both other seats are free/);
+  // The picture is late: right after the gap it still shows the table from before the last press.
+  for (const last of ['WAGER', 'DEAL', 'stand', 'hit']) {
+    let from = null, before = null;
+    const r = rehearsal({ change: (n, { pressed, time }) => {
+      if (from === null && pressed.at(-1) === last) from = time;
+      if (from === null) before = { reading: n.reading, view: n.view, state: n.state };
+      else if (time < from + 9000) Object.assign(n, { reading: null, view: null, state: null });
+      else if (time < from + 9800) Object.assign(n, before);
+    } });
+    await r.tick(); r.presser.start(r.now(), { hands: 6, loss: 50, bet: 1000 });
+    assert.equal((await r.run()).why, 'Played 6 hands, as you asked.', last);
+    assert.deepEqual(r.pressed, plain, last);
+  }
 });
 
 test('the chips tell what a hand that went out of sight paid', async () => {
