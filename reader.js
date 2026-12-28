@@ -87,8 +87,27 @@
     const width = x1 - x0 + 1, shape = (y1 + 1 - by0) / width;
     // The felt is always about 0.44 as tall as it is wide.
     if (width < W * 0.2 || width < 120 || shape < 0.36 || shape > 0.52) return null;
-    const k = width / 1000, at = { x: x0, y: y1 + 1 - 620 * k, k, width, small: width < MIN_TABLE };
+    const k = width / 1000, at = { x: x0, y: hang(img, x0, y1 + 1 - 620 * k, k), k, width, small: width < MIN_TABLE };
     return zoomed(img, at) ? { ...at, zoom: true } : at;
+  }
+
+  // Where the felt ends at 50, 70, ... 290 and 710, 730, ... 950 units from its left side.
+  const EDGE = [438, 462, 482.5, 499, 513.5, 526.5, 538.5, 549.5, 559, 568, 576.5, 582.5, 588, 588.5, 582, 575, 567.5, 558.5, 548.5, 537.5, 525.5, 512, 497, 480.5, 460, 435.5];
+  /*
+   * The height of the table from its curved lower edge, left and right. Its lowest point alone will not do:
+   * blue chips in your tray touch the felt there, and once pushed the whole table 9 units down.
+   */
+  function hang({ width: W, height: H, data }, x0, rough, k) {
+    const tops = [], blue = (x, y) => { const i = (y * W + x) * 4; return y >= 0 && y < H && isFelt(data[i], data[i + 1], data[i + 2]); };
+    EDGE.forEach((edge, n) => {
+      const x = Math.min(W - 1, Math.round(x0 + (n < 13 ? 50 + 20 * n : 710 + 20 * (n - 13)) * k)), from = Math.round(rough + (edge + 25) * k), to = rough + (edge - 60) * k;
+      for (let y = from; y > to; y--) if (blue(x, y) && blue(x, y - 1) && blue(x, y - 2) && blue(x, y - 3)) { tops.push(y + 0.5 - (edge + 1) * k); break; }
+    });
+    tops.sort((a, b) => a - b);
+    const half = tops.slice(Math.floor(tops.length / 4), Math.ceil(tops.length * 3 / 4));
+    // Too few places, or no agreement: zoomed in, or something lies over the edge.
+    if (tops.length < 16 || half[half.length - 1] - half[0] > Math.max(2, 5 * k)) return rough;
+    return half.reduce((a, b) => a + b, 0) / half.length;
   }
 
   // With the game's ZOOM on, the table is wider than the screen: no wooden rail beside the felt.
@@ -232,7 +251,7 @@
     if (p.paper < 0.2) return { state: 'covered', box };
     if (p.depth < PRINT) return { state: 'covered', box }; // pale but blank: a sleeve, not a card
     const m = match(p.ink, p.w, RANK, model.ranks);
-    if (p.skin > 0.12 && m.score < GOOD) return { state: 'covered', box };
+    if (p.skin > 0.12 && m.score < GOOD && model.ranks.length) return { state: 'covered', box }; // without samples, as when they are being made, nothing can match
     const s = cardPatch(v, row, x, SUIT);
     const allowed = s.red ? 'hd' : 'cs';
     const su = match(s.ink, s.w, SUIT, model.suits.filter((t) => allowed.includes(t.label)));

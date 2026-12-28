@@ -123,6 +123,8 @@ It tests:
 - **2 of 17 doubles were missed** by the look of the chips, which gave a wrong profit and once the false message that the game took 4,000 instead of 2,000. A second bet leaving your chips during the hand now proves a double. Rounds saved before stay as they were.
 - **The deck test now says the deck carries over** (67 hands, score 3.2).
 - **30 000 chips was read as 0** (2026-12-28): in another window size the number lay 3 units higher, its digits were cut off by the area searched, and the one 0 that was left counted as the whole number. The reader now tries several heights and refuses a number with a cut-off digit. Auto-rebuy and Play worked on the real iPad the same evening.
+- **The whole table was placed up to 9 units too low** (2026-12-28), which hid the tops of the cards and was the real reason for the misread chips. Its height came from the lowest blue pixel, and blue chips in the player's tray touch the felt there. It now comes from the curved lower edge left and right of the tray. Compared on 608 pictures: no certain rank changed, and black suits of some 7s and 9s that were wrong are now right.
+- **Spades were sometimes read as clubs** because one label was wrong: the dealer's 7 in screenshot 24 is a spade. Found while rebuilding the samples at the corrected height. Suits do not change the count or the advice.
 - **Bet more when behind:** asked for by the user, who was told it loses more on average. The numbers are in the README.
 
 ## Automatic insurance (2026-12-27)

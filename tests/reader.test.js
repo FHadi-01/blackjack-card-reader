@@ -268,6 +268,27 @@ test('finds the chips a little higher or lower too, and never takes a cut-off nu
   }
 });
 
+test('no suit sample looks more like another suit, as a wrong label would', () => {
+  const raw = build().suits, all = R.prepare({ ranks: [], suits: raw, digits: [] }).suits, like = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  all.forEach((x, i) => {
+    const near = (same) => Math.max(...all.filter((y, j) => (y.label === x.label) === same && raw[j].from !== raw[i].from).map((y) => like(x.flat, y.flat)));
+    assert.ok(near(false) < near(true) + 0.02, `${x.label} from ${raw[i].from}`);
+  });
+});
+
+test('blue chips in the tray do not push the table down', () => {
+  for (const name of ['21', '27', 'ten-twenty']) {
+    const img = shot(name), at = R.locate(img), want = look(name).hands.map((h) => [h.cards.map((c) => c.rank + c.suit), h.badge.text]);
+    for (let u = 330; u < 480; u += 0.5) for (let t = 585; t < 632; t += 0.5) { // as blue as the felt, and touching it
+      const i = (Math.round(at.y + t * at.k) * img.width + Math.round(at.x + u * at.k)) * 4;
+      img.data[i] = 25; img.data[i + 1] = 118; img.data[i + 2] = 190;
+    }
+    const now = R.locate(img);
+    assert.ok(Math.abs(now.y - at.y) < 0.5 * at.k, `${name}: moved ${(now.y - at.y) / at.k} units`);
+    assert.deepEqual(R.read(img, now, MODEL).hands.map((h) => [h.cards.map((c) => c.rank + c.suit), h.badge.text]), want);
+  }
+});
+
 test('reads all of 10/20, the widest total', () => {
   const img = shot('ten-twenty'), at = R.locate(img);
   for (const off of [-2, -1, 0, 1, 2]) {
