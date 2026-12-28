@@ -220,6 +220,16 @@ test('keeps the count over a reload, lists the deck that ended, and one button r
   expect(site.lines('rounds.jsonl')).toEqual([]);
 });
 
+test('a lit Repeat button proves there are chips, whatever the number seems to say', async ({ page }) => {
+  await open(page);
+  const zero = (lit) => [{ ...table('', 0, '', { chips: '0' }), buttons: { stand: false, hit: lit, split: false, double: false } }, 8];
+  await play(page, zero(false));
+  await expect(page.locator('#odds')).toContainText('Not enough chips');
+  await page.reload(); await share(page);
+  await play(page, zero(true));
+  await expect(page.locator('#odds')).toContainText('Bet 1,000');
+});
+
 test('says so when the reset did not work', async ({ page }) => {
   await page.route('**/api/reset-data', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk full"}' }));
   page.on('dialog', (d) => d.accept());

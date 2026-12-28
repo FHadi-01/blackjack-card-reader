@@ -444,6 +444,15 @@ test('when the chips are gone it ticks Auto-rebuy once, presses Play once and go
   assert.equal(r.presser.on, true);
 });
 
+test('it can be started while the buy-in window covers a new table, and then buys in', async () => {
+  const r = broke(); r.show();
+  const s = await r.run(1);
+  assert.equal(s.ready, true);
+  assert.equal(r.presser.start(r.now(), { hands: 25, loss: 50, bet: 1000 }), true);
+  await r.run(30);
+  assert.deepEqual(r.pressed, ['rebuy', 'play', 'chip-1000', 'wager']);
+});
+
 test('a ticked box stays ticked, and a window that does not answer is left to you', async () => {
   const a = broke(); await a.run(1); a.presser.start(a.now(), { hands: 25, loss: 50 }); a.show(true); await a.run(15);
   assert.equal(a.pressed[0], 'play');

@@ -11,7 +11,7 @@
  */
 (function (root) {
   'use strict';
-  const MOST = { hands: 200, loss: 50 };
+  const MOST = { hands: 200, loss: 250 };
   const GRACE = { link: 10000, seats: 1500, gone: 4000 }; // gone: no table in the picture, as while a window slides over it. How long a check may fail before it stops for good, in ms
   const ODD = 1000; // how long the table must disagree with the last press before it stops
   const BLIND = 5000; // how long the buttons may be unreadable before it says so
@@ -45,7 +45,7 @@
     const rules = (now) => [
       { id: 'link', text: 'iPad connected', ok: now.connected, grace: GRACE.link, stop: 'The iPad disconnected.' },
       { id: 'aim', text: 'Aim set', ok: now.aimed, grace: 0, stop: 'The aim is missing.' },
-      { id: 'alone', text: 'Nobody else at the table', ok: !!now.reading && now.reading.alone === true, grace: now.reading ? GRACE.seats : GRACE.gone, stop: 'I can’t see that both other seats are free.' },
+      { id: 'alone', text: 'Nobody else at the table', ok: !!now.buyIn || (!!now.reading && now.reading.alone === true), grace: now.reading ? GRACE.seats : GRACE.gone, stop: 'I can’t see that both other seats are free.' },
     ];
 
     // What the autopilot gets to see. Anything unclear becomes "not your turn".
@@ -161,9 +161,9 @@
     // chips: what you have, or null. buyIn: { ticked } while the game's buy-in window covers the table.
     function step(now, time) {
       const list = rules(now);
-      // While that window is open, or has just closed, the seats cannot be seen. They were free just before.
-      if (now.buyIn || (buy && !now.reading && time - buy.last < BET_WAIT)) list.find((r) => r.id === 'alone').ok = pilot.on;
-      else if (buy) buy = null;
+      // While that window is open the seats cannot be seen, and nothing but the window is pressed. When it has just closed, the table needs a moment.
+      if (buy && !now.buyIn && !now.reading && time - buy.last < BET_WAIT) list.find((r) => r.id === 'alone').ok = pilot.on;
+      else if (buy && !now.buyIn) buy = null;
       const bad = list.filter((r) => !r.ok);
       for (const r of list) if (r.ok) delete broken[r.id]; else if (!(r.id in broken)) broken[r.id] = time;
       if (pilot.on) {
@@ -174,7 +174,7 @@
       if (tapped && !busy) { tapped = false; if (bets.phase) bets.since = time; if (made) made.at = time; if (insurance && insurance.sent) insurance.at = time; }
       if (now.buyIn) {
         if (!bad.length || !pilot.on) buyIn(now.buyIn, time);
-        return { on: pilot.on, why, did, wait, rules: list, ready: false, blocked: '', tally: pilot.tally };
+        return { on: pilot.on, why, did, wait, rules: list, ready: !bad.length, blocked: '', tally: pilot.tally };
       }
       const v = look(now, time);
       const lit = now.reading && now.reading.buttons || {}, hasWager = !!lit.stand;

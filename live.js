@@ -147,7 +147,9 @@
   // again under the same id, and the last line counts.
   function follow(now) {
     if (still) return;
-    const b = reading ? R.balanceValue(reading.balance) : null;
+    let b = reading ? R.balanceValue(reading.balance) : null;
+    // The game lights Repeat only when you can pay that bet again, so "no chips" is then a misreading.
+    if (b !== null && b < 1000 && reading.stage === 'bet' && reading.buttons && reading.buttons.hit) b = null;
     if (b !== null) { calm = b === balance ? calm + 1 : 1; balance = b; }
     purse.push(b, state, now);
     let changed = false;
@@ -311,6 +313,7 @@
     const [text, tone] = trouble ? [trouble, 'bad']
       : !stream && !still ? ['Not connected', '']
         : !still && video.readyState < 2 ? ['Connected. Waiting for the first picture.', '']
+        : buyIn ? ['The game asks how many chips to take', 'good']
         : !at ? ['I can’t see the blue table in this picture', 'bad']
           : at.zoom ? [ZOOM, 'bad']
           : at.small ? ['The table is too small to read well. Make the iPad window bigger.', 'bad']
@@ -457,6 +460,7 @@
   function blocked() {
     if (!stream && !still) return null;
     if (at && at.zoom) return ['Untick ZOOM', ZOOM];
+    if (buyIn) return ipad.on ? ['Buying in', 'The autopilot is taking new chips to the table.'] : ['New chips needed', `${ipad.why ? `The autopilot has stopped: ${ipad.why} ` : 'The autopilot is off. '}Press Start pressing at the bottom of this page to buy in and go on, or answer the game yourself.`];
     // The first picture without a table says nothing yet, but a hand in memory must not hide that it is gone.
     return at || Date.now() - inView < 2000 ? null : ['Where is the table?', 'I can’t see the blue table. Show the whole table in the window, and don’t minimize that window.'];
   }

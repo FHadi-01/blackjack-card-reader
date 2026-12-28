@@ -340,6 +340,15 @@ test('buys in again when the chips are gone, and never while the autopilot is of
     await windowOpen();
     await page.waitForTimeout(3000);
     expect(taps).toEqual([]);
+    await expect(page.locator('#odds')).toContainText('New chips needed');
+    // At a new table the window is there first, so it can be started from there.
+    await expect(go).toBeEnabled();
+    await go.click();
+    await expect.poll(() => taps.filter((t) => t !== 'other'), { timeout: 30000 }).toEqual(['rebuy', 'play']);
+    await expect.poll(() => taps.at(-1), { timeout: 15000 }).toBe('other');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(1500); // a tap may still be on its way
+    taps.length = 0;
     await table();
     await expect(go).toBeEnabled();
     await go.click();

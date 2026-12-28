@@ -149,6 +149,7 @@
       if (aiming) return 'Setting the aim. Follow the line on the picture.';
       if (!live) return `${link.text} Now choose the iPad window at the top of this page.`;
       if (at && at.zoom) return 'Untick ZOOM in the game. Zoomed in, I can’t find the table.';
+      if (look().buyIn && aim && !bad) return 'The game asks how many chips to take. Press Start pressing: I then tick Auto-rebuy, press Play and go on.';
       if (!at || !reading) return 'I can’t see the blue table right now. Show the whole table in the window.';
       if (!aim) return `${link.text} Now press Set the aim, so I know where the buttons are on it.`;
       if (!bad) return 'Ready. Press Start pressing, or click in the picture yourself.';
@@ -223,6 +224,8 @@
 
     return { step, finished(r) { presser.finished(r); keepNet(); }, paid(start, profit) { presser.paid(start, profit); keepNet(); },
       get rounds() { return presser.rounds; },
+      get on() { return presser.on; },
+      get why() { return now && !now.on ? now.why : ''; },
       // rounds: hands of this run in the deck that ended. None: you started at a fresh table, so there is nothing to stop.
       deckDone(rounds) { if (rounds && $('ipad-deck').checked) presser.stop('The deck is finished, so I stopped. All its cards are listed under “Cards played”.'); },
       reset() { if (presser.on || starting) { starting = null; presser.stop('Stopped by the reset.'); } presser.net = 0; keepNet(); step(Date.now()); draw(); },
