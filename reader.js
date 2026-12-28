@@ -262,15 +262,16 @@
     };
   }
 
-  // Is the dealer's second card face down? Looks where a face-up card would be blank.
-  function faceDown(v) {
+  // Is the dealer's second card face down? Looks where most face-up cards are blank. The black jacks have so
+  // much red there that they look like a back, but only a face-up card has a corner that can be read.
+  function faceDown(v, model) {
     const x = DEALER.left + DEALER.pitch, w = DEALER.width, h = DEALER.height;
     let back = 0, n = 0;
     for (let y = 0.1; y < 0.27; y += 0.04) for (let u = 0.36; u < 0.94; u += 0.03) {
       const p = v.pixel(x + u * w, DEALER.top + y * h);
       n++; if (isBack(p[0], p[1], p[2])) back++;
     }
-    return back / n > 0.25;
+    return back / n > 0.25 && readCard(v, DEALER, x, model, true).state !== 'read';
   }
 
   // Which columns hold card paper, judged on the thin blank borders above and below the print.
@@ -640,7 +641,7 @@
     const from = DEALER.left - 3, dCols = paperColumns(v, DEALER, from, 620); // the chip rack's white edge starts at 629
     let right = 0;
     for (const r of runs(dCols, from, 4, 8)) if (!right || r.l - right < 75) right = r.r;
-    if (faceDown(v)) {
+    if (faceDown(v, model)) {
       const x = DEALER.left + DEALER.pitch, r = x + DEALER.width;
       out.dealer = {
         l: DEALER.left, r, badge: readBadge(v, r + 26.5, 391, 1, model),

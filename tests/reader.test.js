@@ -180,6 +180,14 @@ test('a draw is not a loss, though its badge has the same colour', () => {
   assert.deepEqual([hidden.hands[0].result, hidden.complete], [null, false]);
 });
 
+test('a black jack is not the back of a card', () => {
+  // Its red hat was taken for the back, so the dealer's second card and the result went missing.
+  const img = readPng(path.join(DIR, 'jack-of-clubs.png')), t = R.read(img, R.locate(img), MODEL);
+  assert.deepEqual(t.dealer.cards.map((c) => [c.state, c.rank, c.suit]), [['read', '9', 'h'], ['read', 'J', 'c']]);
+  const r = play([{ ...t, hands: t.hands.map((h) => ({ ...h, badge: null })), dealer: { ...t.dealer, cards: [t.dealer.cards[0], { state: 'back' }] } }, 5], [t, 5], [EMPTY, 8]).done[0];
+  assert.deepEqual([r.dealer, r.hands[0].result, r.complete], [{ cards: ['9h', 'Jc'], total: 19 }, 'lost', true]);
+});
+
 test('knows the insurance question, and that its buttons are not moves', () => {
   const s = play(['39', 5]).last;
   assert.deepEqual([s.asking, s.turn, s.up.rank, s.hands[0].cards.map((c) => c.rank)], [true, false, 'A', ['4', '9']]);
