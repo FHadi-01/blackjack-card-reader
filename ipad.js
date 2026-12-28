@@ -7,7 +7,7 @@
 
   const REST = [1100, 868]; // empty carpet above the buttons. A pointer left on a button would hide its word.
 
-  // picture(): { at, frame, live }. look(): { reading, state, view, wager, chips, buyIn }. advise: as for the autopilot.
+  // picture(): { at, frame, live }. look(): { reading, state, view, wager, edge, chips, buyIn }. advise: as for the autopilot.
   window.Ipad = function createIpad({ picture, look, advise, log = () => {} }) {
     let link = { state: 'off', text: '' }, aim = loadJson('ipad-aim-1'), aiming = null, starting = null, note = '', shown = '', now = null, broke = '', hush = 0, running = false, asked = '';
 
@@ -126,7 +126,7 @@
       try { await rest(); } catch (e) { if (starting !== mine) return; starting = null; note = `Could not start: ${e.message}`; return draw(); }
       if (starting !== mine) return; // stopped while the pointer was still on its way
       starting = null;
-      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked, more: $('ipad-more').checked });
+      presser.start(facts(), { hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value), bet: Number($('ipad-bet').value), follow: $('ipad-follow').checked, more: $('ipad-more').checked, ahead: $('ipad-ahead').checked });
       step(Date.now()); draw();
     }
     function step(time) {
@@ -135,7 +135,7 @@
       now = presser.step(facts(), time);
       if (now.on !== running) { running = now.on; log('pressing', running ? { on: true, hands: Number($('ipad-hands').value), loss: Number($('ipad-loss').value) } : { on: false, why: now.why, rounds: now.tally.rounds, net: now.tally.net }); }
       if (now.on) broke = ''; else if (was) broke = (now.rules.find((r) => !r.ok && r.stop === now.why) || {}).id || '';
-      const key = JSON.stringify([message(), now.on, now.ready, now.rules, link, presser.net, look().wager]);
+      const key = JSON.stringify([message(), now.on, now.ready, now.rules, link, presser.net, look().wager, look().edge]);
       if (key !== shown) { shown = key; draw(); }
     }
 
@@ -174,9 +174,9 @@
       $('ipad-aim').disabled = on || link.state !== 'connected';
       $('ipad-go').textContent = on ? 'Stop (Esc)' : 'Start pressing';
       $('ipad-go').disabled = !on && (!now || !now.ready);
-      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = $('ipad-deck').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
+      $('ipad-hands').disabled = $('ipad-loss').disabled = $('ipad-follow').disabled = $('ipad-more').disabled = $('ipad-ahead').disabled = $('ipad-deck').disabled = on; $('ipad-bet').disabled = on || $('ipad-follow').checked;
       const down = -presser.net, chips = (n) => Math.round(n).toLocaleString('en-US'), normal = $('ipad-follow').checked ? look().wager : Number($('ipad-bet').value);
-      $('ipad-behind').textContent = `Since your last reset you are ${down ? `${down > 0 ? 'down' : 'up'} ${chips(Math.abs(down))} chips` : 'even'}.${normal ? ` Next automatic bet: ${chips($('ipad-more').checked ? P.raised(normal, down) : normal)}, or less if you have fewer chips.` : ''}`;
+      $('ipad-behind').textContent = `Since your last reset you are ${down ? `${down > 0 ? 'down' : 'up'} ${chips(Math.abs(down))} chips` : 'even'}.${normal ? ` Next automatic bet: ${chips(P.nextBet(normal, { net: presser.net, edge: look().edge, behind: $('ipad-more').checked, ahead: $('ipad-ahead').checked }))}, or less if you have fewer chips.` : ''}`;
       $('ipad-checks').replaceChildren(C.checks(now ? now.rules : []));
       $('view').classList.toggle('aiming', !!aiming && !aiming.check);
       $('view').classList.toggle('tappable', !!aim && !aiming && !on && tick.checked && link.state === 'connected' && picture().live);
@@ -204,6 +204,8 @@
     $('ipad-follow').addEventListener('change', (e) => { store('ipad-follow', e.target.checked ? 'yes' : 'no'); draw(); });
     $('ipad-more').checked = load('ipad-more') !== 'no';
     $('ipad-more').addEventListener('change', (e) => { store('ipad-more', e.target.checked ? 'yes' : 'no'); draw(); });
+    $('ipad-ahead').checked = load('ipad-ahead') !== 'no';
+    $('ipad-ahead').addEventListener('change', (e) => { store('ipad-ahead', e.target.checked ? 'yes' : 'no'); draw(); });
     $('ipad-deck').checked = load('ipad-deck') !== 'no';
     $('ipad-deck').addEventListener('change', (e) => store('ipad-deck', e.target.checked ? 'yes' : 'no'));
     for (const k of ['hands', 'loss']) { const s = $(`ipad-${k}`), v = load(`ipad-${k}`); if (v && [...s.options].some((o) => o.value === v)) s.value = v; s.addEventListener('change', () => store(`ipad-${k}`, s.value)); }

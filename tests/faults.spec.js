@@ -246,6 +246,19 @@ test('says so when the reset did not work', async ({ page }) => {
   await expect(page.locator('#reset-status')).toContainText('Could not reset: disk full');
 });
 
+test('ahead at about even odds, the next bet is higher until you untick it', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('ipad-bet', '1000'); localStorage.setItem('ipad-net', '5000'); });
+  await open(page);
+  await page.evaluate(([r, times]) => {
+    const { W } = window; W.at = { x: 150, y: 20, k: 0.7, width: 700, small: false }; W.reading = r;
+    for (let i = 0; i < times; i++) { W.now += 160; W.tick(); }
+  }, [{ alone: true, ...table('', 0, '', { tray: 0.9 }), stage: 'bet', buttons: { stand: false, hit: false, split: false, double: false } }, 16]);
+  await page.locator('#ipad summary').click();
+  await expect(page.locator('#ipad-behind')).toContainText('you are up 5,000 chips. Next automatic bet: 2,000');
+  await page.locator('#ipad-ahead').uncheck();
+  await expect(page.locator('#ipad-behind')).toContainText('Next automatic bet: 1,000');
+});
+
 test('the autopilot raises the bet when behind, and stops when the deck is finished', async ({ page }) => {
   const pressed = [], spots = { ...R.BUTTONS, wager: R.BETTING.spot, ...Object.fromEntries(Object.entries(R.BETTING.chips).map(([n, p]) => [`chip-${n}`, p])) };
   await page.route('**/api/ipad', async (route) => {
@@ -267,6 +280,7 @@ test('the autopilot raises the bet when behind, and stops when the deck is finis
   await page.locator('#ipad summary').click();
   await expect(page.locator('#ipad-behind')).toHaveText('Since your last reset you are down 4,000 chips. Next automatic bet: 3,000, or less if you have fewer chips.');
   await expect(page.locator('#ipad-deck')).toBeChecked();
+  await expect(page.locator('#ipad-ahead')).toBeChecked();
   await expect(page.locator('#ipad-go')).toBeEnabled();
   await page.locator('#ipad-go').click();
   await expect(page.locator('#ipad-go')).toHaveText('Stop (Esc)');

@@ -264,7 +264,7 @@
     return memo.get(key);
   }
   const pilot = window.Autopilot.createAutopilot({ advise: (v, i) => odds(v, i).a, settings: { think: 0, agree: 2, tries: 1, patience: Infinity } });
-  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView(), wager: offer && offer.bet, chips: balance, buyIn, hold: filled && bare > 0, insurance: state && state.asking && !blocked() ? insured() : null }), advise: (v, i) => odds(v, i).a, log: note });
+  const ipad = window.Ipad({ picture: () => ({ at, frame, live: !!stream }), look: () => ({ reading: stream ? reading : null, state, view: asView(), wager: offer && offer.bet, edge: offer && offer.edge, chips: balance, buyIn, hold: filled && bare > 0, insurance: state && state.asking && !blocked() ? insured() : null }), advise: (v, i) => odds(v, i).a, log: note });
   let aim = '', needs = [], asked = null;
 
   // The mirrored picture only goes one way, so the "player" here shows you the button.

@@ -337,6 +337,7 @@ test('buys in again when the chips are gone, and never while the autopilot is of
     const go = page.locator('#ipad-go');
     await expect(go).toBeEnabled();
     await expect(page.locator('#ipad-more')).toBeChecked();
+    await expect(page.locator('#ipad-ahead')).toBeChecked();
     await windowOpen();
     await page.waitForTimeout(3000);
     expect(taps).toEqual([]);

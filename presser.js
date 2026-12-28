@@ -19,6 +19,8 @@
   const REACT = 4500; // how long after a move the same cards are taken for a late picture, not for a new turn
   const SHORT = 15000; // how long to wait for the buy-in window when there are too few chips for a bet
   const STEP = 2; // with "bet more when behind": one extra bet for every so many bets you are down
+  const AHEAD = { step: 4, times: 3 }; // with "bet more when ahead": one extra bet for every 4 bets you are up, at most 3 normal bets. As steep as when behind, most runs lost their winnings again
+  const EVEN = -0.005; // the odds count as about even while the house keeps no more than half a percent
   const CHIPS = [5000, 3000, 2000, 1500, 1000]; // the chips the game offers
 
   // The fewest chips that make an amount, largest first, or null.
@@ -36,11 +38,21 @@
    */
   const raised = (base, down, most = 10000) => Math.min(Math.max(base, most), base * (1 + Math.max(0, Math.floor(down / (base * STEP)))));
 
+  /*
+   * The next bet. net: chips won since the last reset. behind: bet more when down. ahead: bet more when up too, in smaller
+   * steps, and only while the odds are about even or better. It then risks part of what was won, and the bet shrinks as that does.
+   */
+  function nextBet(base, { net = 0, edge = null, behind = false, ahead = false } = {}) {
+    if (net < 0) return behind ? raised(base, -net) : base;
+    if (!ahead || typeof edge !== 'number' || edge < EVEN) return base;
+    return Math.min(Math.max(base, 10000), base * Math.min(AHEAD.times, 1 + Math.floor(net / (base * AHEAD.step))));
+  }
+
   function createPresser({ createAutopilot, advise, press, settings = {} }) {
     const pilot = createAutopilot({ advise, settings: { think: 700, agree: 4, patience: 5000, tries: 2, ...settings } });
     let insurance = null;
     let broken = {}, blind = null, busy = false, bets = {}, made = null, why = '', did = '', last = null, wait = '', settling = null, advised = false, placed = null, tapped = false;
-    let raise = false, net = 0, base = null, buy = null, broke = null; const counted = new Map(); // net: chips won since the last reset, also over several runs. counted: what each hand added to it. base: the normal bet of this hand. buy: the buy-in window that is being answered
+    let raise = false, risk = false, net = 0, base = null, buy = null, broke = null; const counted = new Map(); // net: chips won since the last reset, also over several runs. counted: what each hand added to it. base: the normal bet of this hand. buy: the buy-in window that is being answered
 
     const rules = (now) => [
       { id: 'link', text: 'iPad connected', ok: now.connected, grace: GRACE.link, stop: 'The iPad disconnected.' },
@@ -99,7 +111,7 @@
       })().then(() => { did = `the ${amount.toLocaleString()}-chip bet`; }, (e) => stop(`Could not place the ${amount.toLocaleString()}-chip bet: ${e.message}`)).then(() => { busy = false; });
     }
 
-    function carryOut(action, reading, v, state, time, wager, chips) {
+    function carryOut(action, reading, v, state, time, { wager, chips, edge }) {
       const bet = action.kind === 'deal', lit = reading.buttons || {};
       if (bet) {
         const normal = advised ? wager : action.bet, known = typeof chips === 'number';
@@ -109,7 +121,7 @@
           wait = 'Not enough chips for a bet. Waiting for the game to offer new ones.'; pilot.again(); return;
         }
         broke = null;
-        let amount = normal && raise ? raised(normal, -net) : normal;
+        let amount = normal && nextBet(normal, { net, edge, behind: raise, ahead: risk });
         if (amount && known && !lit.stand) amount = Math.min(amount, Math.max(1000, Math.floor(chips / 500) * 500)); // never more than there is
         if (!amount) { wait = 'Working out the next bet.'; pilot.again(); return; }
         // Repeat may stay enabled from the previous hand even when the felt is empty.
@@ -157,7 +169,8 @@
       send('play', 'Play (buy in)');
     }
 
-    // now: { connected, aimed, reading, state, view, wager, chips, buyIn }. Call once per picture. wager: the advised bet, or null.
+    // now: { connected, aimed, reading, state, view, wager, edge, chips, buyIn }. Call once per picture. wager: the advised bet, or null.
+    // edge: yours on the next hand, or null.
     // chips: what you have, or null. buyIn: { ticked } while the game's buy-in window covers the table.
     function step(now, time) {
       const list = rules(now);
@@ -228,7 +241,7 @@
       if (!asking && !busy && !odd && !late && !hold && (!bad.length || !pilot.on)) {
         const was = pilot.on;
         last = pilot.step(v, time);
-        if (last.action) carryOut(last.action, now.reading, v, now.state, time, now.wager, now.chips);
+        if (last.action) carryOut(last.action, now.reading, v, now.state, time, now);
         if (was && !last.on) why = last.why;
       }
       return { on: pilot.on, why, did, wait, rules: list, ready: !bad.length, blocked: bad.length ? bad[0].stop : '', tally: last ? last.tally : { rounds: 0, net: 0, moves: 0 } };
@@ -236,12 +249,12 @@
 
     return {
       step, stop,
-      start(now, { hands, loss, bet, follow = false, more = false }) { // follow: bet what is advised for each hand. more: bet more when behind
+      start(now, { hands, loss, bet, follow = false, more = false, ahead = false }) { // follow: bet what is advised for each hand. more: bet more when behind. ahead: also when ahead, at about even odds
         const bad = rules(now).find((r) => !r.ok);
         if (bad) { why = bad.stop; return false; }
         pilot.set.maxRounds = Math.max(1, Math.min(MOST.hands, Math.round(hands) || 25));
         pilot.set.stopLoss = Math.max(1, Math.min(MOST.loss, Math.round(loss) || 10));
-        pilot.set.betAmount = Math.max(1000, Math.min(10000, Math.round(Number(bet) / 500) * 500 || 1000)); advised = !!follow; raise = !!more; base = null; buy = null; broke = null;
+        pilot.set.betAmount = Math.max(1000, Math.min(10000, Math.round(Number(bet) / 500) * 500 || 1000)); advised = !!follow; raise = !!more; risk = !!ahead; base = null; buy = null; broke = null;
         insurance = null; broken = {}; blind = null; bets = {}; made = null; why = ''; did = ''; settling = null; placed = null; tapped = false;
         pilot.start();
         return true;
@@ -344,7 +357,7 @@
     };
   }
 
-  const api = { createPresser, raised, chipsFor, solveAim, aimAt, TARGETS, MOST, USUAL, createTapper };
+  const api = { createPresser, raised, nextBet, EVEN, chipsFor, solveAim, aimAt, TARGETS, MOST, USUAL, createTapper };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Presser = api;
 })(typeof self !== 'undefined' ? self : this);

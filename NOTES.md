@@ -129,6 +129,7 @@ It tests:
 - **The whole table was placed up to 9 units too low** (2026-12-28), which hid the tops of the cards and was the real reason for the misread chips. Its height came from the lowest blue pixel, and blue chips in the player's tray touch the felt there. It now comes from the curved lower edge left and right of the tray. Compared on 608 pictures: no certain rank changed, and black suits of some 7s and 9s that were wrong are now right.
 - **Spades were sometimes read as clubs** because one label was wrong: the dealer's 7 in screenshot 24 is a spade. Found while rebuilding the samples at the corrected height. Suits do not change the count or the advice.
 - **Bet more when behind:** asked for by the user, who was told it loses more on average. The numbers are in the README.
+- **Bet more when ahead (2026-12-28):** also asked for by the user. With the same steps as when behind, only 39% of simulated runs ended ahead and 37% hit a limit of 50 bets, so it uses 1 extra bet per 4 bets up and at most 3 normal bets (60% and 24%).
 
 ## Automatic insurance (2026-12-27)
 

@@ -73,14 +73,17 @@ Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**
 
 **Bet more when behind** is on until you untick it. For every 2 bets you are down since your last reset, it bets one bet more, up to the table's 10,000, and goes back to your normal bet once the loss is made up. Stopping, starting or reloading does not forget the loss. The page shows how far you are down and what it will bet next. A raised bet counts as several towards your loss limit. It does not change the odds. In 200,000 simulated runs of 200 hands at 1,000 chips:
 
-| | Normal bet | Bet more when behind |
-|---|---|---|
-| Runs that end ahead | 47% | 72% |
-| Average result | −900 | −1,050 |
-| Worst 1 in 20 runs lose at least | 27,000 | 56,000 |
-| Runs that hit a limit of 50 bets | 0.2% | 18% |
+| | Normal bet | Bet more when behind | Also when ahead |
+|---|---|---|---|
+| Runs that end ahead | 47% | 72% | 60% |
+| Average result | −900 | −1,050 | −1,550 |
+| Best 1 in 20 runs win at least | 26,000 | 29,000 | 59,000 |
+| Worst 1 in 20 runs lose at least | 27,000 | 56,000 | 56,000 |
+| Runs that hit a limit of 50 bets | 0.2% | 18% | 24% |
 
 Each simulated run starts even.
+
+**Bet more when ahead, at about even odds** is also on until you untick it. For every 4 bets you are up since your last reset, it bets one bet more, up to 3 times your normal bet. It does this only when the house keeps no more than half a percent on the next hand, which was so in about three of every four saved hands. It bets less again as your winnings shrink. You win more in good runs, but you give your winnings back more often, and on average you lose more.
 
 **Stop when the deck is finished** is on until you untick it. When the discard tray is emptied, the autopilot places no new bet and stops. **Cards played** then lists every card of that deck, so you can compare it with your own count. The dealer shuffles with about 75 of the 312 cards left, so those never come. The count is kept when you reload the page.
 

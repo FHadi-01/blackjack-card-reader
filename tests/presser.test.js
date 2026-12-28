@@ -488,6 +488,20 @@ test('bets more when behind, within every limit', async () => {
   assert.ok(most > 1000);
 });
 
+test('bets more when ahead, only at about even odds and within its limits', async () => {
+  const at = (net, edge, more = {}) => P.nextBet(1000, { net, edge, behind: true, ahead: true, ...more });
+  assert.deepEqual([0, 3999, 4000, 8000, 90000].map((n) => at(n, -0.0046)), [1000, 1000, 2000, 3000, 3000]);
+  assert.deepEqual([-0.0051, -0.005, 0.01, null, undefined].map((e) => at(8000, e)), [1000, 3000, 3000, 1000, 1000]);
+  assert.deepEqual([at(8000, 0, { ahead: false }), at(-4000, null), at(-4000, 0, { behind: false })], [1000, 3000, 1000]); // each has its own tick
+  assert.equal(P.nextBet(4000, { net: 40000, edge: 0, ahead: true }), 10000); // the table's most
+  // The bet that is really placed.
+  for (const [edge, ahead, bet] of [[-0.004, true, 2000], [-0.02, true, 1000], [-0.004, false, 1000]]) {
+    const r = rehearsal({ change: (n) => { n.edge = edge; } }); await r.tick(); r.presser.net = 5000;
+    r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000, more: true, ahead }); await r.run();
+    assert.equal(r.bets[0], bet);
+  }
+});
+
 test('stopping and starting again does not forget how far you are behind', async () => {
   const r = rehearsal(); await r.tick(); r.presser.net = -6000;
   const go = async () => { r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000, more: true }); await r.run(); };
