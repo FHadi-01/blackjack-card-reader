@@ -342,6 +342,22 @@ test('sorts chips by session, day, starting hand and dealer card', () => {
   assert.deepEqual(by.ups.filter((g) => g.n).map((g) => [g.key, g.n, g.profit]), [['6', 2, 0], ['10', 2, 500]]);
 });
 
+test('the dealer takes no more cards once you have blackjack or are bust', () => {
+  const dealt = (mine, total, kind, dealer) => {
+    const deal = { mine, total, dealer: dealer.split(' ')[0], down: true }, end = { mine, total, kind, dealer };
+    return play([deal, 5], [end, 5], [{ ...end, dealer: `${dealer} ? ?` }, 6], ['empty', 8]).done[0];
+  };
+  // The arm that clears the table looked like two more cards, and they were counted as not seen.
+  const natural = dealt('Qh Ad', 21, 'blackjack', 'As As'), bust = dealt('5h 3h 6d Kd', 24, 'lost', '2c 5d');
+  assert.deepEqual([natural.dealer.cards, natural.hands[0].net, natural.complete], [['As', 'As'], 1.5, true]);
+  assert.deepEqual([bust.dealer.cards, bust.hands[0].net, bust.complete], [['2c', '5d'], -1, true]);
+  // Its second card may really be missing. That one is still counted.
+  assert.deepEqual(dealt('3h 10h 3h Qd', 26, 'lost', 'Js').dealer.cards, ['Js', '?']);
+  // While you are still in the hand, the dealer does draw. Those cards stay, also when they cannot be read.
+  assert.equal(dealt('Kh 8d', 18, 'lost', '2c 5d').dealer.cards.length, 4);
+  assert.equal(dealt('Kh 5d 6s', 21, 'won', '2c 5d').dealer.cards.length, 4);
+});
+
 // ---------- whose turn it is ----------
 
 const LIT = { buttons: { stand: true, hit: true, split: false, double: true } }, DARK = { buttons: { stand: false, hit: false, split: false, double: false } };

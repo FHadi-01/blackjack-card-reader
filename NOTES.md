@@ -91,6 +91,7 @@ The user knew about the terms and the risk to the account, and chose to have the
 - Mirroring works with uxplay-windows. The first hands were read right.
 - **Zoom:** the game has a ZOOM tick box. It makes the table about 1.8 times larger, wider than the screen, so nothing is where the reader looks. The page now notices the missing wooden rail and asks to turn it off. Reading the zoomed table would need a few full screenshots of it.
 - **Two extra "?" cards** after the dealer's four: the dealer's pale sleeve was read as a second row. A second row hides the suits of the first, so it only counts when those are hidden.
+- **Two extra "?" cards after your blackjack or bust (fixed 2026-12-28):** the arm that clears the table was counted as two cards "not seen". The dealer never draws then (checked on 333 saved hands: 70 of the 74 such hands show exactly two dealer cards, the other 4 were this mistake), so unreadable cards after the second are left out.
 - **"Dealer's turn" while Stand and Hit were lit (fixed 2026-12-27):** the dealer's arm covered the face-down card in one picture, and that ended your turn for the rest of the hand. Now a second dealer card or a total of 17 or more must be read in three pictures, and lit Stand and Hit buttons prove it is your turn until a result shows.
 - **Chips:** the number under the player's picture gives the bet and the profit of each round. It was read right in all 19 screenshots, at window sizes from 650 to 1300 pixels.
 

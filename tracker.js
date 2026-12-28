@@ -114,8 +114,6 @@
     function state() {
       if (!round) return null;
       const who = round.split ? ['L', 'R'] : ['M'];
-      const dt = Number(round.dealerTotal.top()) || null, dealer = real(cards('D'), dt, true);
-      if (round.dealerDone) workOut(dealer, dt);
       const hands = who.map((w) => {
         const c = handOf(w), b = badgeOf(w, c.length);
         workOut(c, b);
@@ -126,6 +124,14 @@
           kind: round.kinds[w] ? round.kinds[w].top() : null,
         };
       });
+      const dt = Number(round.dealerTotal.top()) || null;
+      let dealer = real(cards('D'), dt, true);
+      // Once you are bust or have blackjack, the dealer only turns the second card over and takes no more.
+      // Whatever looks like more cards, but cannot be read, is the arm that clears the table.
+      const decided = hands.every((h) => h.check !== 'differs' && (h.total > 21 || (!round.split && h.cards.length === 2 && h.total === 21)));
+      const blank = dealer.findIndex((c, i) => i > 1 && !c.rank);
+      if (decided && blank > 0) dealer = dealer.slice(0, blank);
+      if (round.dealerDone) workOut(dealer, dt);
       // Whose turn: null when the buttons are not in the picture.
       const legal = round.legal, active = !round.split ? 0 : round.pointer === 'L' ? 0 : round.pointer === 'R' ? 1 : null;
       // One split hand can go bust while the other is still being played.
