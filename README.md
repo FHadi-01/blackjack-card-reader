@@ -196,3 +196,9 @@ These need [Node.js](https://nodejs.org) 22.13 or newer. Run `npm install` once 
 GitHub runs all of these on every push and pull request, with a smaller simulation.
 
 To teach the reader from new screenshots for good, add them to `tests/screens` with their cards in `labels.json`, then run `npm run build:model`.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The typeface in `art/`, Libre Franklin, has its own [Open Font License](art/libre-franklin-licence.txt).
+
+This project is not connected to the makers of Blackjackist. That game's terms do not allow bots or automation, and an account that uses them can be closed.
