@@ -502,6 +502,23 @@ test('bets more when ahead, only at about even odds and within its limits', asyn
   }
 });
 
+test('waits up to 10 seconds for a table that is out of sight, then goes on without a wrong press', async () => {
+  const play = async (from, long) => {
+    let sent = 0;
+    const r = rehearsal({ change: (n, { time }) => { if (time >= from && time < from + long) { n.reading = null; n.view = null; n.state = null; assert.ok(sent === 0 || r.pressed.length <= sent + 2, 'nothing new while it is gone'); sent = sent || r.pressed.length; } } });
+    await r.tick(); r.presser.start(r.now(), { hands: 6, loss: 50, bet: 1000 });
+    return { r, s: await r.run() };
+  };
+  const plain = (await play(1e9, 0)).r.pressed;
+  // At every moment of a hand: while betting, dealing, choosing and after a move.
+  for (let from = 200; from < 16000; from += 480) {
+    const { r, s } = await play(from, 9000);
+    assert.equal(s.why, 'Played 6 hands, as you asked.', `gone from ${from}`);
+    assert.deepEqual(r.pressed, plain, `gone from ${from}`);
+  }
+  assert.match((await play(3000, 11000)).s.why, /both other seats are free/);
+});
+
 test('the chips tell what a hand that went out of sight paid', async () => {
   const start = async () => { const r = rehearsal({ change: (n) => { n.chips = r.chips; } }); r.chips = 66500; await r.tick(); r.presser.finished({ start: 1, hands: [{ net: -1 }], bet: 1000, profit: -1000, balance: 66500 }); r.presser.net = 4000; r.presser.finished({ start: 2, hands: [{ net: 0 }], bet: 1000, profit: 0, balance: 66500 }); return r; };
   const lost = { start: 3, hands: [{ net: null }], bet: 2000, profit: null, balance: null }, next = { start: 4, hands: [{ net: -1 }], bet: 1000, profit: -1000, balance: 69500 };

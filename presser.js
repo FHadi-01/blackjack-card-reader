@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
   const MOST = { hands: 200, loss: 250 };
-  const GRACE = { link: 10000, seats: 1500, gone: 4000 }; // gone: no table in the picture, as while a window slides over it. How long a check may fail before it stops for good, in ms
+  const GRACE = { link: 10000, seats: 1500, gone: 10000 }; // gone: no table in the picture, as while a window slides over it. How long a check may fail before it stops for good, in ms
   const ODD = 1000; // how long the table must disagree with the last press before it stops
   const BLIND = 5000; // how long the buttons may be unreadable before it says so
   const BET_WAIT = 6000; // how long a new or cleared wager may take to show, counted from the last tap: the mirrored picture is about a second late
@@ -81,6 +81,7 @@
 
     // A hand whose result was not seen, as when the picture stopped, still shows in the chips. ledger: the chips after the
     // last hand that was clear. unclear: the hands since then, with their bets. New chips from the buy-in window end the comparison.
+    let stepped = null; // when the last picture was judged
     let ledger = null; const unclear = new Map();
     function forgetChips() { ledger = null; unclear.clear(); }
     function catchUp(chips) {
@@ -195,6 +196,14 @@
     // edge: yours on the next hand, or null.
     // chips: what you have, or null. buyIn: { ticked } while the game's buy-in window covers the table.
     function step(now, time) {
+      // While the table is out of sight nothing can answer, so the clocks of what was pressed stand still.
+      if (!now.reading && !now.buyIn && stepped !== null) {
+        const by = time - stepped;
+        if (bets.phase) bets.since += by;
+        if (made) { made.at += by; if (made.odd !== null) made.odd += by; }
+        if (insurance) insurance.at += by;
+      }
+      stepped = time;
       const list = rules(now);
       // While that window is open the seats cannot be seen, and nothing but the window is pressed. When it has just closed, the table needs a moment.
       if (buy && !now.buyIn && !now.reading && time - buy.last < BET_WAIT) list.find((r) => r.id === 'alone').ok = pilot.on;

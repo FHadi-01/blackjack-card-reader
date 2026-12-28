@@ -69,6 +69,8 @@ The aim is remembered. Set it again after turning the iPad. If the black window 
 
 Choose a bet from 1,000 to 10,000 chips, or tick **Bet what is advised instead**. Choose when it must stop, then press **Start pressing**. At the start of each hand it clears a leftover bet, places yours with the fewest chips, and presses Deal once the game shows it. If the game takes another amount than was meant, it stops after that hand. It never tries to bet more chips than you have.
 
+**When the table is out of sight**, for example behind another window, it presses nothing. If the table is back within 10 seconds it goes on, after checking again that both other seats are free. Otherwise it stops.
+
 **When your chips run out**, the game opens the window "Take into game". The autopilot then ticks **Auto-rebuy at table** and presses **Play**, each once, and goes on. It takes the amount the game has filled in. You can also press **Start pressing** while that window is open, as at a new table. It recognises the window by its texts, so it never presses a button in the store, and it does not buy in after your limit on hands or losses.
 
 **Bet more when behind** is on until you untick it. For every 2 bets you are down since your last reset, it bets one bet more, up to the table's 10,000, and goes back to your normal bet once the loss is made up. Stopping, starting or reloading does not forget the loss. The page shows how far you are down and what it will bet next. A raised bet counts as several towards your loss limit. It does not change the odds. In 200,000 simulated runs of 200 hands at 1,000 chips:
