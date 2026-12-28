@@ -199,7 +199,7 @@
     if (at) inView = time;
     reading = at && !at.zoom ? R.read(img, at, model) : null; // zoomed in, every card lies somewhere else
     buyIn = still || (reading && reading.stage) ? null : R.readBuyIn(img, model);
-    if (buyIn) reading = null;
+    if (buyIn) reading = at = null; // that blue window can look like a zoomed-in table
     state = tracker.push(reading, time);
     if (!still) {
       recount(time);

@@ -230,6 +230,14 @@ test('a lit Repeat button proves there are chips, whatever the number seems to s
   await expect(page.locator('#odds')).toContainText('Bet 1,000');
 });
 
+test('the buy-in window is not taken for a zoomed-in table', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.Reader.readBuyIn = () => ({ ticked: false }); });
+  await play(page, ['zoom', 8]);
+  await expect(page.locator('#odds')).toContainText('New chips needed');
+  await expect(page.locator('#status')).toHaveText('The game asks how many chips to take');
+});
+
 test('says so when the reset did not work', async ({ page }) => {
   await page.route('**/api/reset-data', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk full"}' }));
   page.on('dialog', (d) => d.accept());
