@@ -502,6 +502,23 @@ test('bets more when ahead, only at about even odds and within its limits', asyn
   }
 });
 
+test('the chips tell what a hand that went out of sight paid', async () => {
+  const start = async () => { const r = rehearsal({ change: (n) => { n.chips = r.chips; } }); r.chips = 66500; await r.tick(); r.presser.finished({ start: 1, hands: [{ net: -1 }], bet: 1000, profit: -1000, balance: 66500 }); r.presser.net = 4000; r.presser.finished({ start: 2, hands: [{ net: 0 }], bet: 1000, profit: 0, balance: 66500 }); return r; };
+  const lost = { start: 3, hands: [{ net: null }], bet: 2000, profit: null, balance: null }, next = { start: 4, hands: [{ net: -1 }], bet: 1000, profit: -1000, balance: 69500 };
+  // The real case: a doubled hand won 4,000 while the picture was gone. The next bet knows it.
+  let r = await start(); r.presser.finished(lost); assert.equal(r.presser.net, 4000);
+  r.chips = 70500; r.presser.start(r.now(), { hands: 1, loss: 50, bet: 1000 }); await r.run(20); assert.equal(r.presser.net, 8000);
+  // Without a bet in between, the next clear hand tells, and only once.
+  r = await start(); r.presser.finished(lost); r.presser.finished(next); assert.equal(r.presser.net, 7000);
+  r.presser.finished({ ...next, start: 5, balance: 68500 }); assert.equal(r.presser.net, 6000);
+  // The payment showed after all: it is not counted twice.
+  r = await start(); r.presser.finished(lost); r.presser.paid(3, 4000); r.presser.finished(next); assert.equal(r.presser.net, 7000);
+  // Far more than that hand could pay is a purchase, not a win.
+  r = await start(); r.presser.finished(lost); r.presser.finished({ ...next, balance: 169500 }); assert.equal(r.presser.net, 3000);
+  // So are chips from the buy-in window.
+  r = await start(); r.presser.finished(lost); r.presser.step({ ...r.now(), buyIn: { ticked: true } }, 1e6); r.presser.finished(next); assert.equal(r.presser.net, 3000);
+});
+
 test('stops after winning or losing the chips you chose, counted from Start', async () => {
   const start = async (more, net = 0) => { const r = rehearsal(); await r.tick(); r.presser.net = net; r.presser.start(r.now(), { hands: 50, loss: 50, bet: 1000, ...more }); return r; };
   const pay = (r, n, profit) => r.presser.finished({ start: n, hands: [{ net: Math.sign(profit) }], profit });

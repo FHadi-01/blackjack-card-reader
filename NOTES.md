@@ -59,7 +59,8 @@ The user knew about the terms and the risk to the account, and chose to have the
 - **Five whole hands by itself on the real iPad (2026-12-27, 11:03 to 11:05 UTC):** No to insurance (pressed once), 1,000-chip bets, Deal, Hit and Stand. Three wins, one blackjack, one draw: 51,000 to 55,500 chips. It stopped by itself at the limit of 5. The Star Tournament panel was showing.
 - **Over 100 hands by itself on the real iPad (2026-12-27):** 8 doubles, 4 splits (aces, eights, twos, sevens) and No to 10 insurance questions, each pressed once. All 144 moves in the log were the best ones. Bets of 5,000, 7,000 and 8,000 chips were taken as meant.
 - **Split aces (corrected 2026-12-28):** you may play on. In all 4 split-ace hands that were not 21 yet the game lit Stand, Hit and Double, and left Split dark. Until then the app assumed one card each and stood, which cost 0.4 to 0.5 of a bet on a low hand. Pressing Hit there has not been seen yet. With this rule the house edge of a fresh deck is 0.27%, not 0.46%. `TEST_RESULTS.md` still tests the engine with the old default.
-- **Not tested on the real iPad:** Yes to insurance. It is right only when more than 1 in 3 unseen cards are worth ten; the most seen so far was 32.4%. It is tested through the whole page on a pretend iPad, with 30 small cards gone. Yes is in the same place as Hit, which works.
+- **Yes to insurance works on the real iPad (2026-12-28):** pressed three times in one deck, at 35.6% to 38.0% tens, and each time half a bet left the chips. It is right only above 33.3%.
+- **A result that went out of sight (fixed 2026-12-28):** the picture stopped for 16 seconds during a doubled hand that won 4,000. How far you are up missed it, so the next bets were raised as if you were behind. The chips before the next bet now fill it in.
 
 ## The look (2026-12-26)
 

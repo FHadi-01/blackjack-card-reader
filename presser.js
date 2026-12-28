@@ -79,6 +79,19 @@
       return view && (reading.stage === 'play' ? view : { ...view, turn: false });
     }
 
+    // A hand whose result was not seen, as when the picture stopped, still shows in the chips. ledger: the chips after the
+    // last hand that was clear. unclear: the hands since then, with their bets. New chips from the buy-in window end the comparison.
+    let ledger = null; const unclear = new Map();
+    function forgetChips() { ledger = null; unclear.clear(); }
+    function catchUp(chips) {
+      if (!unclear.size || ledger === null || typeof chips !== 'number') return;
+      const ids = [...unclear.keys()], last = ids.at(-1), most = 8 * [...unclear.values()].reduce((a, b) => a + b, 0), all = chips - ledger;
+      if (Math.abs(all) > most) return; // more than these hands could win or lose: a gift or a purchase
+      const change = all - ids.reduce((a, id) => a + (counted.get(id) || 0), 0);
+      net += change; counted.set(last, (counted.get(last) || 0) + change);
+      if (pilot.on && first !== null && last >= first) run += change;
+    }
+
     // Never bet more than what is left of the chips you allow it to lose.
     const within = (amount) => (floor === null || !amount ? amount : Math.min(amount, Math.max(1000, Math.floor((floor + Math.min(0, run)) / 500) * 500)));
     function limits() {
@@ -129,6 +142,7 @@
           wait = 'Not enough chips for a bet. Waiting for the game to offer new ones.'; pilot.again(); return;
         }
         broke = null;
+        if (!lit.stand) catchUp(chips);
         let amount = within(normal && nextBet(normal, { net, edge, behind: raise, ahead: risk }));
         if (amount && known && !lit.stand) amount = Math.min(amount, Math.max(1000, Math.floor(chips / 500) * 500)); // never more than there is
         if (!amount) { wait = 'Working out the next bet.'; pilot.again(); return; }
@@ -194,6 +208,7 @@
       // The clock for an answer starts when the last tap has gone out, not when the first one was planned.
       if (tapped && !busy) { tapped = false; if (bets.phase) bets.since = time; if (made) made.at = time; if (insurance && insurance.sent) insurance.at = time; }
       if (now.buyIn) {
+        forgetChips();
         if (!bad.length || !pilot.on) buyIn(now.buyIn, time);
         return { on: pilot.on, why, did, wait, rules: list, ready: !bad.length, blocked: '', tally: pilot.tally };
       }
@@ -274,6 +289,10 @@
         const paid = typeof record.profit === 'number' ? record.profit : pilot.on ? won * (placed || base || 1000) : 0;
         net += paid;
         if (record.start !== undefined) { counted.set(record.start, paid); if (counted.size > 20) counted.delete(counted.keys().next().value); }
+        if (typeof record.profit === 'number' && typeof record.balance === 'number') {
+          catchUp(record.balance - record.profit); // what there was before this hand
+          unclear.clear(); ledger = record.balance;
+        } else if (record.start !== undefined) unclear.set(record.start, record.bet || placed || base || 1000);
         if (!pilot.on) return;
         run += paid; if (first === null && record.start !== undefined) first = record.start;
         // The chips tell what was really bet. A tap that did not count must not be repeated all evening.
@@ -287,12 +306,14 @@
         if (typeof profit !== 'number' || !counted.has(start)) return;
         const change = profit - counted.get(start);
         net += change; counted.set(start, profit);
+        if (ledger !== null) ledger += unclear.has(start) ? profit : change;
+        unclear.delete(start);
         if (pilot.on && first !== null && start >= first) { run += change; limits(); }
       },
       within,
       get run() { return run; },
       get net() { return net; },
-      set net(chips) { net = chips; counted.clear(); },
+      set net(chips) { net = chips; counted.clear(); forgetChips(); },
       get rounds() { return pilot.on ? pilot.tally.rounds : 0; },
       get on() { return pilot.on; },
     };
