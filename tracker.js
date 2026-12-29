@@ -15,6 +15,7 @@
   const AWAY = 2000;      // milliseconds out of sight after which another hand may have been dealt
   const WHOLE = 5000;     // milliseconds in which a whole hand can go by unseen
   const SHORT = 30;       // pictures in a row with fewer cards before a hand kept in memory gives way to a new one
+  const PER_ROW = 4;      // your fifth card starts a second row, on top of the first
   const EMPTY_TRAY = 0.15;
   const STEADY = 3;       // pictures in a row that must show the same chips
   const SETTLED = 4000;   // milliseconds without a change before the chips after a hand count as final
@@ -187,11 +188,13 @@
       if (i < 0) return 'same';
       const strict = away || state().over;
       let clear = true;
+      // With the end of the first row hidden, its cards seem to have the suits of the second row on top of them.
+      const onTop = (n) => { const s = round.slots[`M-${n + PER_ROW}`]; return s ? s.suits.top() : null; };
       const other = hands[i].cards.some((c, n) => {
         const s = round.slots[`M-${n}`], rank = s && s.ranks.top(), suit = s && s.suits.top();
         if (!rank) return false;
         if (c.state !== 'read') clear = false;
-        return c.state === 'read' && (c.rank !== rank || (strict && !!suit && !!c.suit && c.suit !== suit));
+        return c.state === 'read' && (c.rank !== rank || (strict && !!suit && !!c.suit && c.suit !== suit && c.suit !== onTop(n)));
       });
       return other ? 'other' : hands[i].cards.length < handOf('M').length || (away && !clear) ? 'part' : 'same';
     }
@@ -664,10 +667,11 @@
       p.told = JSON.stringify(f);
       return f;
     }
-    // The chips fell by a second bet while the hand was played: it was doubled, also when the second stack of chips was not seen.
+    // The chips fell by a second bet while the hand was played: it was doubled, also when the second stack of chips was not seen
+    // or the number was out of sight for a moment.
     function doubled(id) {
       const p = [now, before].find((x) => x && x.id === id);
-      return !!p && !p.gap && p.bet !== null && p.low !== null && p.start - p.low === 2 * p.bet;
+      return !!p && p.gap < 2 && p.bet !== null && p.low !== null && p.start - p.low === 2 * p.bet;
     }
     return { push, money, doubled, updates() { const n = news; news = []; return n; } };
   }

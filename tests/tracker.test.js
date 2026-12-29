@@ -6,7 +6,7 @@ const T = require('../tracker.js');
 
 // ---------- made-up pictures of the table ----------
 
-const card = (c) => (c === '?' ? { state: 'covered' } : c === '!' ? { state: 'unsure', score: 0.5 } : { state: 'read', rank: c.slice(0, -1), suit: c.slice(-1), score: 0.95 });
+const card = (c) => (c === '?' ? { state: 'covered' } : c === '!' ? { state: 'unsure', score: 0.5 } : { state: 'read', rank: c.slice(0, -1), suit: c.endsWith('_') ? null : c.slice(-1), score: 0.95 });
 const badge = (total, kind = 'waiting') => (total ? { kind, text: String(total), score: 0.95 } : null);
 function picture({ mine, total, kind, dealer, dealerTotal, down = false, l = 450.5 }) {
   return {
@@ -47,6 +47,19 @@ test('leaves out cards you cannot have', () => {
   // An invented card does not make the next picture look like a new hand.
   const { t, done } = play([{ ...START, mine: '8c 6s 7d', total: 21 }, 5], [{ ...START, mine: '8c 6s 7d ?', total: 0 }, 5], [{ ...START, mine: '8c 6s 7d', total: 21 }, 12]);
   assert.deepEqual([done.length, t.state().hands[0].total], [0, 21]);
+});
+
+test('a second row of cards does not make a finished hand look like a new one', () => {
+  // The arm hides the end of the first row, so its cards seem to have the suits of the cards lying on top of them.
+  const over = { mine: '2s As Ac 8h 4d Ac', total: 17, kind: 'won', dealer: 'Kc 4s Qh', dealerTotal: 24 }, arm = { ...over, mine: '2d Ac A_', kind: 'lost' };
+  const deal = { ...START, mine: '2s As', total: 13, dealer: 'Kc', dealerTotal: 10 };
+  const { done } = play([deal, 5], [over, 8], [arm, 12], [over, 8], ['empty', 8]);
+  assert.deepEqual([done.length, done[0].hands[0].cards.length, done[0].hands[0].result], [1, 6, 'won']);
+  // Another suit than either row has is a new hand, and so is another rank.
+  for (const mine of ['2h 9c', '3d Ac']) {
+    const next = play([deal, 5], [over, 8], [{ ...deal, mine, total: 0 }, 12]);
+    assert.deepEqual([next.done.length, next.last.hands[0].cards.map((c) => c.rank + c.suit).join(' ')], [1, mine]);
+  }
 });
 
 test('works out one unreadable card from the total', () => {
@@ -109,6 +122,11 @@ test('the chips tell a double whose second stack was not seen', () => {
   assert.equal(at([30000, 'over']), false);
   assert.equal(at([29000, 1], [29000, 'over']), false); // insurance
   assert.equal(at([30000, 'over'], [34000, 'over']), false);
+  // The number went out of sight for a moment while the hand was doubled.
+  assert.equal(at([null, 1, 12], [28000, 1], [28000, 'over']), true);
+  assert.equal(at([null, 1, 12], [30000, 1], [30000, 'over']), false);
+  assert.equal(at([null, 1, 12], [29000, 1], [29000, 'over']), false);
+  assert.equal(at([null, 1, 40], [28000, 1], [28000, 'over']), false); // so long that more can have happened
   const r = chips([32000, ''], [30000, 1], [28000, 1], [28000, 'over'], [28000, '', 5, rec(1, { ...hand(-2), doubled: true })], [26000, 2], [26000, 'over'], [26000, '', 5, rec(2, -1)]);
   assert.deepEqual([r.told[1], r.told[2]], [money(2000, -4000, 28000), money(2000, -2000, 26000)]); // was read as a bet of 4,000
 });
